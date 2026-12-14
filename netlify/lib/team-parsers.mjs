@@ -41,18 +41,51 @@ export function cellDate(value, fallbackYear = null) {
   return { date: null, typed: false };
 }
 
-/** Datas citadas num texto ("15 e 16/07/2026", "23 - 24/09/2026", "12/08"), em ordem. */
-export function datesInText(text, fallbackYear = 2026) {
+/** Datas citadas num texto ("15 e 16/07/2026", "23 - 24/09/2026", "12/08", "30/12 e 02/01"), em ordem. */
+export function datesInText(text, fallbackYear = new Date().getFullYear()) {
   const found = new Set();
   const source = clean(text);
-  for (const match of source.matchAll(/(\d{1,2})\s*(?:e|-|a)\s*(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*(\d{2,4}))?/gi)) {
-    const year = match[4] ? Number(match[4].length === 2 ? `20${match[4]}` : match[4]) : fallbackYear;
-    [match[1], match[2]].forEach(day => { const iso = isoFromParts(year, Number(match[3]), Number(day)); if (iso) found.add(iso); });
+  const explicit = /(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{2,4})/.exec(source);
+  const explicitYear = explicit ? Number(explicit[3].length === 2 ? `20${explicit[3]}` : explicit[3]) : null;
+  const explicitMonth = explicit ? Number(explicit[2]) : null;
+  const baseYear = explicitYear ?? fallbackYear;
+  const entries = [];
+  const used = [];
+  for (const match of source.matchAll(/(?<![\d/])(\d{1,2})\s*(?:e|-|a)\s*(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*(\d{2,4}))?(?![\d])/gi)) {
+    const start = match.index, end = start + match[0].length;
+    used.push([start, end]);
+    entries.push({
+      index: start,
+      days: [Number(match[1]), Number(match[2])],
+      month: Number(match[3]),
+      year: match[4] ? Number(match[4].length === 2 ? `20${match[4]}` : match[4]) : null
+    });
   }
   for (const match of source.matchAll(/(?<![\d/])(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*(\d{2,4}))?(?![\d])/g)) {
-    const year = match[3] ? Number(match[3].length === 2 ? `20${match[3]}` : match[3]) : fallbackYear;
-    const iso = isoFromParts(year, Number(match[2]), Number(match[1]));
-    if (iso) found.add(iso);
+    const start = match.index;
+    if (used.some(([from, to]) => start >= from && start < to)) continue;
+    entries.push({
+      index: start,
+      days: [Number(match[1])],
+      month: Number(match[2]),
+      year: match[3] ? Number(match[3].length === 2 ? `20${match[3]}` : match[3]) : null
+    });
+  }
+  entries.sort((a, b) => a.index - b.index);
+  let lastYear = baseYear, lastMonth = null;
+  for (const entry of entries) {
+    let year = entry.year;
+    if (year === null) {
+      if (lastMonth !== null) year = lastMonth - entry.month >= 6 ? lastYear + 1 : lastYear;
+      else if (explicitMonth !== null) year = entry.month - explicitMonth >= 6 ? baseYear - 1 : explicitMonth - entry.month >= 6 ? baseYear + 1 : baseYear;
+      else year = baseYear;
+    }
+    let valid = false;
+    for (const day of entry.days) {
+      const iso = isoFromParts(year, entry.month, day);
+      if (iso) { found.add(iso); valid = true; }
+    }
+    if (valid) { lastYear = year; lastMonth = entry.month; }
   }
   return [...found].sort();
 }
@@ -246,7 +279,7 @@ function nameFlags(text) {
   return { notes, notTps: /NAO E TPS/.test(value) };
 }
 
-export function parseVacations(rows, index, report, year = 2026) {
+export function parseVacations(rows, index, report, year = new Date().getFullYear()) {
   const sheet = TEAM_TABS.vacations;
   const absences = [];
   let block = null, columns = null;
@@ -265,14 +298,15 @@ export function parseVacations(rows, index, report, year = 2026) {
     const firstText = clean(cells[0].value);
     if (cells.length <= 2 && isVacationTitle(firstText)) {
       const monthIndex = MONTHS.findIndex(month => plain(firstText).includes(month));
-      block = { title: firstText, month: monthIndex >= 0 ? monthIndex + 1 : null };
+      const titleYear = /\b(20\d{2})\b/.exec(firstText)?.[1];
+      block = { title: firstText, month: monthIndex >= 0 ? monthIndex + 1 : null, year: titleYear ? Number(titleYear) : year };
       columns = null;
       return;
     }
     if (isVacationHeader(row)) {
       columns = vacationColumns(row);
-      if (!block) block = { title: "Bloco sem título", month: null };
-      else if (block.used) { block = { title: `Bloco sem título (depois de “${block.title}”)`, month: null }; report.add(sheet, line, "aviso", "Cabeçalho sem título de bloco; o mês é deduzido pelas datas de cada linha.", row.join(" | ")); }
+      if (!block) block = { title: "Bloco sem título", month: null, year };
+      else if (block.used) { block = { title: `Bloco sem título (depois de “${block.title}”)`, month: null, year: block.year ?? year }; report.add(sheet, line, "aviso", "Cabeçalho sem título de bloco; o mês é deduzido pelas datas de cada linha.", row.join(" | ")); }
       return;
     }
     if (!columns) { report.add(sheet, line, "aviso", "Linha fora de um bloco reconhecido (sem título e cabeçalho antes).", cells.map(cell => cell.value).join(" | ")); return; }
@@ -282,9 +316,20 @@ export function parseVacations(rows, index, report, year = 2026) {
     if (!name && !matricula) { report.add(sheet, line, "aviso", "Linha sem nome nem matrícula.", cells.map(cell => cell.value).join(" | ")); return; }
     block.used = true;
     const notes = [];
-    const start = cellDate(get("start")), end = cellDate(get("end"));
+    const blockYear = block.year ?? year;
+    const hasExplicitYear = value => typeof value === "number" || /\d{1,2}\s*\/+\s*\d{1,2}\s*\/+\s*\d{2,4}/.test(clean(value));
+    const start = cellDate(get("start"), blockYear);
+    const startYear = start.date ? Number(start.date.slice(0, 4)) : blockYear;
+    let end = cellDate(get("end"), hasExplicitYear(get("end")) ? null : startYear);
+    if (!hasExplicitYear(get("end")) && start.date && end.date && end.date < start.date) {
+      end = cellDate(get("end"), startYear + 1);
+    }
     const returnCell = get("returns");
-    const returned = cellDate(returnCell);
+    const returnBaseYear = end.date ? Number(end.date.slice(0, 4)) : startYear;
+    let returned = cellDate(returnCell, hasExplicitYear(returnCell) ? null : returnBaseYear);
+    if (!hasExplicitYear(returnCell) && (end.date || start.date) && returned.date && returned.date < (end.date || start.date)) {
+      returned = cellDate(returnCell, returnBaseYear + 1);
+    }
     [["início", start, get("start")], ["término", end, get("end")]].forEach(([label, parsed, raw]) => {
       if (!parsed.date) report.add(sheet, line, "erro", `Data de ${label} inválida ou vazia.`, `${name} · ${clean(raw)}`);
       else if (parsed.typed) report.add(sheet, line, "aviso", `Data de ${label} digitada como texto (“${clean(raw)}”); interpretada como ${parsed.date.split("-").reverse().join("/")}.`, name);
@@ -407,7 +452,8 @@ export function parseTrainings(rows, index, report) {
     else if (resolved.how === "aproximado") report.add(sheet, line, "aviso", "Vinculado por aproximação do nome.", raw);
     if (resolved.external) report.add(sheet, line, "aviso", "Participante fora do Cadastro; entra como externo.", raw);
     const all = [raw, extras].filter(Boolean).join(" · ");
-    const dates = [...new Set([...(rowDate ? [rowDate] : []), ...datesInText(all)])].sort();
+    const contextYear = rowDate ? Number(rowDate.slice(0, 4)) : current.dates[0] ? Number(current.dates[0].slice(0, 4)) : new Date().getFullYear();
+    const dates = [...new Set([...(rowDate ? [rowDate] : []), ...datesInText(all, contextYear)])].sort();
     const participant = {
       person: resolved.external ? { external: true, id: matricula, name: name || raw } : { id: resolved.id, name },
       team: gridTeams?.[column] || teamIn(raw) || teamIn(extras) || null,

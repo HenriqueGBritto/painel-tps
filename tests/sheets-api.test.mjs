@@ -81,3 +81,36 @@ test("loadSheet: planilha nativa pela API quando há conta de serviço; sem ela 
     clearSheetCache(); clearTokenCache();
   }
 });
+
+test("API: predicado de abas descobre títulos existentes e ignora abas futuras ausentes", async () => {
+  clearTokenCache();
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push(url);
+    if (url.startsWith("https://oauth2.googleapis.com/")) return new Response(JSON.stringify({ access_token: "tk" }));
+    if (url.includes("fields=sheets.properties.title")) {
+      assert.equal(options.headers.Authorization, "Bearer tk");
+      return new Response(JSON.stringify({
+        sheets: [
+          { properties: { title: "2026" } },
+          { properties: { title: "2027" } },
+          { properties: { title: "BASE_GUSA_2026" } },
+          { properties: { title: "RESUMO" } }
+        ]
+      }));
+    }
+    if (url.includes("/values:batchGet")) {
+      const ranges = new URL(url).searchParams.getAll("ranges");
+      assert.deepEqual(ranges, ["'2026'", "'2027'", "'BASE_GUSA_2026'"]);
+      return new Response(JSON.stringify({
+        valueRanges: ranges.map(() => ({ values: [["NAVIO"], ["TESTE"]] }))
+      }));
+    }
+    return new Response("", { status: 404 });
+  };
+  const wb = await readWorkbookViaApi("abc", name => /^\d{4}$/.test(name) || /^BASE_GUSA_\d{4}$/.test(name), { account, fetchImpl });
+  assert.deepEqual(wb.SheetNames, ["2026", "2027", "BASE_GUSA_2026"]);
+  assert.equal(wb.Sheets["2027"].A2.v, "TESTE");
+  assert.equal(wb.Sheets.RESUMO, undefined);
+  assert.ok(calls.some(u => u.includes("fields=sheets.properties.title")));
+});

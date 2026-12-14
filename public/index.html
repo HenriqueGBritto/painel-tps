@@ -259,10 +259,10 @@
         <p class="lineup-footnote">Cada faixa representa a janela planejada na aba LINEUP. O planejamento pode mudar; o painel lê a planilha no Google a cada acesso.</p>
       </section>
       <section id="mares" class="tab-panel">
-        <div class="tides-toolbar"><div><p class="eyebrow">PORTO DO RIO DE JANEIRO · ILHA FISCAL</p><h2>Tábua de maré</h2><p>Previsões de horários e alturas publicadas pela Marinha para 2026.</p></div><label>Data<input id="tideDate" type="date" min="2026-01-01" max="2026-12-31"></label></div>
+        <div class="tides-toolbar"><div><p class="eyebrow">PORTO DO RIO DE JANEIRO · ILHA FISCAL</p><h2>Tábua de maré</h2><p id="tideSubtitle">Previsões de horários e alturas publicadas pela Marinha.</p></div><label>Data<input id="tideDate" type="date"></label></div>
         <div id="tideStatus" class="tide-status" role="status"></div>
         <div id="tideDays" class="tide-days"></div>
-        <p class="tide-source">Fonte: <a href="https://www.marinha.mil.br/chm/sites/www.marinha.mil.br.chm/files/dados_de_mare/40%20-%20PORTO%20DO%20RIO%20DE%20JANEIRO%20-%20I%20FISCAL%20-%20130%20-%20132.pdf" target="_blank" rel="noopener noreferrer">Centro de Hidrografia da Marinha — Porto do Rio de Janeiro, Ilha Fiscal, 2026</a>. Horários no fuso UTC−3; alturas em metros. A maior altura prevista não determina, sozinha, uma janela segura para navegar. São previsões, não medições em tempo real, e não substituem informações oficiais de navegação.</p>
+        <p class="tide-source">Fonte: <a href="https://www.marinha.mil.br/chm/sites/www.marinha.mil.br.chm/files/dados_de_mare/40%20-%20PORTO%20DO%20RIO%20DE%20JANEIRO%20-%20I%20FISCAL%20-%20130%20-%20132.pdf" target="_blank" rel="noopener noreferrer">Centro de Hidrografia da Marinha — Porto do Rio de Janeiro, Ilha Fiscal</a>. Horários no fuso UTC−3; alturas em metros. A maior altura prevista não determina, sozinha, uma janela segura para navegar. São previsões, não medições em tempo real, e não substituem informações oficiais de navegação.</p>
       </section>
       <section id="producao" class="tab-panel">
         <div class="production-heading"><div><p class="eyebrow">ACOMPANHAMENTO DE NAVIOS</p><h2>Produção</h2><p>Dados dos períodos registrados nas planilhas de produção.</p></div><button type="button" id="productionRefresh" class="production-refresh" aria-label="Atualizar produção">Atualizar dados</button></div>

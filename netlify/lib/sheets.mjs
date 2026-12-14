@@ -2,7 +2,7 @@
    Cada planilha precisa estar compartilhada como "Qualquer pessoa com o link – Leitor".
    Os IDs podem ser trocados no Netlify sem novo código, pelas variáveis
    TPS_SHEET_OPERATIONS, TPS_SHEET_LINEUP, TPS_SHEET_DISCHARGE e TPS_SHEET_PURCHASES. */
-import { XLSX, parseOperationsWorkbook, parseDischargeWorkbook } from "./parsers.mjs";
+import { XLSX, parseOperationsWorkbook, parseDischargeWorkbook, isOperationsSheet } from "./parsers.mjs";
 import { parseTeamWorkbook, TEAM_TABS } from "./team-parsers.mjs";
 import { readColumns } from "./fast-xlsx.mjs";
 import { parsePurchasesWorkbook } from "./purchases.mjs";
@@ -23,7 +23,7 @@ export const SHEETS = {
     editUrl: true,
     // Nativa: lida pela API com a conta de serviço (sheets-api.mjs); sem a conta (servidor local), pela exportação .xlsx.
     api: true,
-    tabs: ["2024", "2025", "2026", "BASE_GUSA_2026"],
+    matchTab: isOperationsSheet,
     readOptions: { cellDates: false },
     // A aba LINEUP fica na planilha de produção "outras" (Google Planilhas nativo), com a mesma estrutura de antes.
     lineup: { env: "TPS_SHEET_LINEUP", defaultId: "1KDStqZVY5vBG4LwByytYa2QSyNcjg9KQJXlV1rN43PU", fileName: "Planilha de produção \"outras\" (aba LINEUP)", tab: "LINEUP", order: ["sheets", "drive"] }
@@ -160,9 +160,21 @@ function attachLineup(workbook, lineupBytes) {
 export function parseSheet(kind, bytes, fetchedAt = new Date(), { lineupBytes = null } = {}) {
   const config = SHEETS[kind];
   // Só os valores interessam: pular texto formatado, HTML e fórmulas deixa a leitura bem mais rápida.
-  const workbook = config.columns
-    ? readColumns(bytes, config.columns, { cellDates: false })
-    : XLSX.read(bytes, { type: "array", sheets: lineupBytes || !config.lineup ? config.tabs : [...config.tabs, config.lineup.tab], cellText: false, cellHTML: false, cellFormula: false, ...config.readOptions });
+  let workbook;
+  if (config.columns) {
+    workbook = readColumns(bytes, config.columns, { cellDates: false });
+  } else {
+    let sheets = config.tabs;
+    if (typeof config.matchTab === "function") {
+      const { SheetNames } = XLSX.read(bytes, { type: "array", bookSheets: true });
+      sheets = SheetNames.filter(name => config.matchTab(name) || (!lineupBytes && config.lineup && name === config.lineup.tab));
+    } else if (sheets && !lineupBytes && config.lineup) {
+      sheets = [...sheets, config.lineup.tab];
+    }
+    workbook = Array.isArray(sheets) && !sheets.length
+      ? { SheetNames: [], Sheets: {} }
+      : XLSX.read(bytes, { type: "array", sheets, cellText: false, cellHTML: false, cellFormula: false, ...config.readOptions });
+  }
   return parseWorkbook(kind, workbook, fetchedAt, { lineupBytes });
 }
 
@@ -192,8 +204,11 @@ export async function loadSheet(kind, { fetcher = fetch, now = Date.now, force =
   if (!force && cached && cached.id === key && now() - cached.at < CACHE_MS) return cached.data;
   const config = SHEETS[kind];
   const account = config.api ? serviceAccount() : null;
+  const apiPlan = config.columns || (typeof config.matchTab === "function"
+    ? name => config.matchTab(name) || (!extraId && config.lineup && name === config.lineup.tab)
+    : Object.fromEntries(config.tabs.map(tab => [tab, null])));
   const viaApi = account
-    ? readWorkbookViaApi(id, config.columns || Object.fromEntries(config.tabs.map(tab => [tab, null])), { account, fetchImpl: fetcher, now: now() })
+    ? readWorkbookViaApi(id, apiPlan, { account, fetchImpl: fetcher, now: now() })
       .catch(error => { console.log(`API do Google Planilhas falhou para ${kind} (${error.message}); tentando a exportação .xlsx.`); return null; })
     : null;
   const [workbook, lineupBytes] = await Promise.all([

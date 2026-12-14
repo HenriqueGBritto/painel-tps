@@ -4,9 +4,17 @@ import XLSX from "./vendor/xlsx.cjs";
 
 export { XLSX };
 
+export const ANNUAL_SHEET_PATTERN = /^\d{4}$/;
+export const GUSA_SHEET_PATTERN = /^BASE_GUSA_\d{4}$/;
+export const isOperationsSheet = name => ANNUAL_SHEET_PATTERN.test(name) || GUSA_SHEET_PATTERN.test(name);
+
 export function parseOperationsWorkbook(workbook, source) {
-  const required = ["2024", "2025", "2026", "BASE_GUSA_2026", "LINEUP"];
-  const missing = required.filter(name => !workbook.Sheets[name]);
+  const sheetNames = Object.keys(workbook.Sheets || {});
+  const annualSheets = sheetNames.filter(name => ANNUAL_SHEET_PATTERN.test(name)).sort();
+  const gusaSheets = sheetNames.filter(name => GUSA_SHEET_PATTERN.test(name)).sort();
+  const missing = [];
+  if (!annualSheets.length) missing.push("aba anual (ex.: 2026)");
+  if (!workbook.Sheets?.LINEUP) missing.push("LINEUP");
   if (missing.length) throw new Error(`Abas obrigatórias ausentes: ${missing.join(", ")}.`);
   const rows = name => XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1, raw: true, defval: null });
   const date = value => {
@@ -32,7 +40,7 @@ export function parseOperationsWorkbook(workbook, source) {
   };
   const label = value => String(value || "Não informado").trim();
   const records = [], activeRecords = [], gusaRecords = [], gusaActiveRecords = [];
-  for (const sheet of ["2024", "2025", "2026"]) {
+  for (const sheet of annualSheets) {
     const legacy = sheet === "2024";
     for (const [index, row] of rows(sheet).entries()) {
       if (index === 0 || !row?.[0]) continue;
@@ -59,19 +67,21 @@ export function parseOperationsWorkbook(workbook, source) {
         tons: Math.round(tons * 1000) / 1000, productivity: Math.round(productivity * 1000) / 1000 });
     }
   }
-  for (const [index, row] of rows("BASE_GUSA_2026").entries()) {
-    if (index === 0 || !row?.[0]) continue;
-    const departure = date(row[4]);
-    const start = date(row[5]) || date(row[3]);
-    if (departure) {
-      gusaRecords.push({ vessel: String(row[0]).trim(), departure: departure.toISOString(), operationStart: iso(row[5]), berthStart: iso(row[3]),
-        year: start?.getFullYear() ?? departure.getFullYear(), month: start ? start.getMonth() + 1 : departure.getMonth() + 1,
-        draftTons: draftWeight(row), invoiceTons: num(row[18]), scaleTons: num(row[19]) });
-    } else if (start) {
-      gusaActiveRecords.push({ vessel: String(row[0]).trim(), year: start.getFullYear(), month: start.getMonth() + 1,
-        berthStart: iso(row[3]), operationStart: iso(row[5]), partialTons: num(row[15]),
-        berthDraftTons: maybeNum(row[15]), offshoreDraftTons: maybeNum(row[16]),
-        draftTons: draftWeight(row), invoiceTons: maybeNum(row[18]), scaleTons: maybeNum(row[19]) });
+  for (const sheet of gusaSheets) {
+    for (const [index, row] of rows(sheet).entries()) {
+      if (index === 0 || !row?.[0]) continue;
+      const departure = date(row[4]);
+      const start = date(row[5]) || date(row[3]);
+      if (departure) {
+        gusaRecords.push({ vessel: String(row[0]).trim(), departure: departure.toISOString(), operationStart: iso(row[5]), berthStart: iso(row[3]),
+          year: start?.getFullYear() ?? departure.getFullYear(), month: start ? start.getMonth() + 1 : departure.getMonth() + 1,
+          draftTons: draftWeight(row), invoiceTons: num(row[18]), scaleTons: num(row[19]) });
+      } else if (start) {
+        gusaActiveRecords.push({ vessel: String(row[0]).trim(), year: start.getFullYear(), month: start.getMonth() + 1,
+          berthStart: iso(row[3]), operationStart: iso(row[5]), partialTons: num(row[15]),
+          berthDraftTons: maybeNum(row[15]), offshoreDraftTons: maybeNum(row[16]),
+          draftTons: draftWeight(row), invoiceTons: maybeNum(row[18]), scaleTons: maybeNum(row[19]) });
+      }
     }
   }
   const lineupRows = rows("LINEUP");
@@ -90,7 +100,7 @@ export function parseOperationsWorkbook(workbook, source) {
   }));
   if (!records.length) throw new Error("Nenhuma operação concluída foi encontrada nas abas anuais.");
   return { source, generatedAt: new Date().toISOString(), records, activeRecords,
-    gusaSource: "BASE_GUSA_2026", gusaRecords, gusaActiveRecords, lineupRecords, lineupSchemaVersion: 2 };
+    gusaSource: gusaSheets.at(-1) || null, gusaRecords, gusaActiveRecords, lineupRecords, lineupSchemaVersion: 2 };
 }
 
 const round2 = value => Math.round((value + Number.EPSILON) * 100) / 100;

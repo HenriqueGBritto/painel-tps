@@ -1,7 +1,7 @@
 const MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 const MONTHS_FULL = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 
-const state = { records: [], activeRecords: [], years: new Set(), months: new Set(), chartPoints: [], gusaRecords: [], gusaActiveRecords: [], lineupRecords: [], lineupDisplayRecords: [], tideDays: null, tidePeaks: [], menu: "indicadores", indicator: "operacional", lineupView: "planejamento", activityView: "turno", teamView: "resumo", gusaMonths: new Set(), activeDrawer: null, dataUpdatedAt: null, ready: false, dataLoaded: false, access: {} };
+const state = { records: [], activeRecords: [], years: new Set(), months: new Set(), chartPoints: [], gusaRecords: [], gusaActiveRecords: [], gusaYear: null, lineupRecords: [], lineupDisplayRecords: [], tideDays: null, tidePeaks: [], tideYears: [], tideAttemptedYears: new Set(), menu: "indicadores", indicator: "operacional", lineupView: "planejamento", activityView: "turno", teamView: "resumo", gusaMonths: new Set(), activeDrawer: null, dataUpdatedAt: null, ready: false, dataLoaded: false, access: {} };
 const fmtInt = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
 const fmtOne = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const fmtTwo = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -246,18 +246,6 @@ function activeForecast(overview,gusa,lineup){
   const etaDate=remaining>0&&rate>0?new Date(periodEnd.getTime()+remaining/rate*86400000):null;
   return {produced,planned,started,periodEnd,elapsed,rate,remaining,etaDate};
 }
-function nextHighTide(reference){
-  if(!(reference instanceof Date)||Number.isNaN(reference.getTime()))return null;
-  const notBefore=Math.max(reference.getTime(),Date.now());
-  return state.tidePeaks.find(event=>event.date.getTime()>=notBefore)||null;
-}
-function tideDetail(reference){
-  if(!state.tideDays)return "Tábua de maré indisponível";
-  if(!reference)return "Aguardando previsão de término";
-  const peak=nextHighTide(reference);
-  return peak?`${fmtDateTime.format(peak.date)} · ${fmtTwo.format(peak.height)} m`:"Sem preamar futura na tábua de 2026";
-}
-window.dashboardTideDetail=tideDetail;
 function activeOperationDetails(overview,gusa){
   const vessel=gusa?.vessel||overview?.vessel||"Navio em operação";
   const lineup=matchingLineupRecord(vessel);
@@ -404,7 +392,8 @@ function renderGusa(){
   const sum=key=>rows.reduce((total,row)=>total+(Number.isFinite(row[key])?row[key]:0),0);
   const draft=sum("draftTons"),scale=sum("scaleTons"),invoice=sum("invoiceTons");
   const availableMonths=gusaAvailableMonths();
-  const fullPeriod=availableMonths.length?`${MONTHS_FULL[availableMonths[0]-1].toLowerCase()} a ${MONTHS_FULL[availableMonths.at(-1)-1].toLowerCase()} de 2026`:"2026";
+  const gusaYear=state.gusaYear||new Date().getFullYear();
+  const fullPeriod=availableMonths.length?`${MONTHS_FULL[availableMonths[0]-1].toLowerCase()} a ${MONTHS_FULL[availableMonths.at(-1)-1].toLowerCase()} de ${gusaYear}`:String(gusaYear);
   $("gusaSummary").textContent=`${rows.length} ${rows.length===1?"navio concluído":"navios concluídos"} · ${activeRows.length} em andamento · ${state.gusaMonths.size?[...state.gusaMonths].sort((a,b)=>a-b).map(m=>MONTHS_FULL[m-1].toLowerCase()).join(", "):fullPeriod}`;
   const knownActive=activeRows.filter(r=>Number.isFinite(r.draftTons));
   const missingActive=activeRows.length-knownActive.length;
@@ -524,25 +513,79 @@ function renderLineup(){
   $("lineupGantt").innerHTML=`<div class="lineup-axis"><div class="lineup-axis-label">BERÇO</div><div class="lineup-axis-days">${ticks}${todayLine}</div></div>${rows}`;
 }
 
+/* ---------- Tábua de maré ---------- */
 function buildTidePeaks(days){
   const events=Object.entries(days||{}).flatMap(([day,items])=>(items||[]).map(item=>({date:new Date(`${day}T${item.time}:00-03:00`),height:Number(item.height)}))).filter(event=>!Number.isNaN(event.date.getTime())&&Number.isFinite(event.height)).sort((a,b)=>a.date-b.date);
   return events.filter((event,index)=>event.height>(events[index-1]?.height??-Infinity)&&event.height>=(events[index+1]?.height??-Infinity));
 }
-async function setupTides(){
-  const today=new Date();
-  $("tideDate").value=today.getFullYear()===2026?lineupDateInput(today):"2026-12-31";
-  $("tideDate").addEventListener("change",renderTides);
-  try{
-    const response=await fetch("/tides-2026.json");
-    if(!response.ok)throw new Error("Não foi possível carregar a tábua de maré.");
-    const payload=await response.json();state.tideDays=payload.days;state.tidePeaks=buildTidePeaks(payload.days);
-    renderTides();
-  }catch(error){$("tideStatus").textContent=error.message;$("tideDays").innerHTML=""}
+function nextHighTide(reference){
+  if(Object.prototype.toString.call(reference)!=="[object Date]"||Number.isNaN(reference.getTime()))return null;
+  const notBefore=Math.max(reference.getTime(),Date.now());
+  return state.tidePeaks.find(event=>event.date.getTime()>=notBefore)||null;
 }
-function renderTides(){
+function tideDetail(reference){
+  if(!state.tideDays)return "Tábua de maré indisponível";
+  if(!reference)return "Aguardando previsão de término";
+  const peak=nextHighTide(reference);
+  if(peak)return `${fmtDateTime.format(peak.date)} · ${fmtTwo.format(peak.height)} m`;
+  const targetYear=Number(new Intl.DateTimeFormat("en-US",{timeZone:"America/Sao_Paulo",year:"numeric"}).format(new Date(Math.max(reference.getTime(),Date.now()))));
+  if(state.tideYears.length&&!state.tideYears.includes(targetYear))return `Sem preamar futura (tábua de ${targetYear} indisponível)`;
+  return state.tideYears.length?`Sem preamar futura na tábua disponível (até ${state.tideYears.at(-1)})`:"Sem preamar futura na tábua disponível";
+}
+window.dashboardTideDetail=tideDetail;
+function tideCandidateYears(referenceDate=new Date()){
+  return [...new Set([2026,referenceDate.getFullYear()-1,referenceDate.getFullYear(),referenceDate.getFullYear()+1].filter(year=>year>=2026))].sort((a,b)=>a-b);
+}
+async function loadTideYear(year){
+  if(!Number.isInteger(year)||year<2026||state.tideAttemptedYears.has(year))return false;
+  state.tideAttemptedYears.add(year);
+  try{
+    const response=await fetch(`/tides-${year}.json`);
+    if(!response.ok)return false;
+    const payload=await response.json();
+    if(!payload?.days||typeof payload.days!=="object")return false;
+    state.tideDays={...(state.tideDays||{}),...payload.days};
+    return true;
+  }catch{return false}
+}
+function syncTideBounds(){
+  const dates=Object.keys(state.tideDays||{}).filter(key=>/^\d{4}-\d{2}-\d{2}$/.test(key)).sort();
+  if(!dates.length){state.tideDays=null;state.tidePeaks=[];state.tideYears=[];return null}
+  state.tidePeaks=buildTidePeaks(state.tideDays);
+  state.tideYears=[...new Set(dates.map(date=>Number(date.slice(0,4))))].sort((a,b)=>a-b);
+  const minDate=dates[0],maxDate=dates.at(-1);
+  const input=$("tideDate");
+  if(input){input.min=minDate;input.max=maxDate}
+  const subtitle=$("tideSubtitle");
+  if(subtitle){
+    const span=state.tideYears.length>1?`${state.tideYears[0]}–${state.tideYears.at(-1)}`:String(state.tideYears[0]);
+    subtitle.textContent=`Previsões de horários e alturas publicadas pela Marinha (${span}).`;
+  }
+  return {minDate,maxDate};
+}
+async function setupTides(){
+  $("tideDate")?.addEventListener("change",renderTides);
+  const today=new Date();
+  await Promise.all(tideCandidateYears(today).map(loadTideYear));
+  const bounds=syncTideBounds();
+  if(!bounds){$("tideStatus").textContent="Não foi possível carregar a tábua de maré.";$("tideDays").innerHTML="";return}
+  const todayKey=lineupDateInput(today);
+  if($("tideDate"))$("tideDate").value=state.tideDays[todayKey]?todayKey:(todayKey<bounds.minDate?bounds.minDate:bounds.maxDate);
+  await renderTides();
+}
+async function renderTides(){
   if(!state.tideDays)return;
-  const chosen=$("tideDate").value;
-  if(!/^2026-\d{2}-\d{2}$/.test(chosen)||!state.tideDays[chosen]){$("tideStatus").textContent="Escolha uma data de 2026.";$("tideDays").innerHTML="";return}
+  const chosen=$("tideDate")?.value;
+  if(/^\d{4}-\d{2}-\d{2}$/.test(chosen)&&!state.tideDays[chosen]){
+    const year=Number(chosen.slice(0,4));
+    if(await loadTideYear(year))syncTideBounds();
+  }
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(chosen)||!state.tideDays[chosen]){
+    const yearsText=state.tideYears.length>1?`${state.tideYears[0]} a ${state.tideYears.at(-1)}`:String(state.tideYears[0]||"");
+    $("tideStatus").textContent=yearsText?`Escolha uma data válida. Tábua disponível para ${yearsText}.`:"Escolha uma data válida.";
+    $("tideDays").innerHTML="";
+    return;
+  }
   const start=new Date(`${chosen}T12:00:00`);
   const available=[];
   for(let i=0;i<5;i++){const date=new Date(start);date.setDate(date.getDate()+i);const key=lineupDateInput(date);if(state.tideDays[key])available.push({date,events:state.tideDays[key],key})}
@@ -553,11 +596,16 @@ function renderTides(){
     return `<article class="tide-day ${today?"today":""}"><div class="tide-day-heading"><div><strong>${new Intl.DateTimeFormat("pt-BR",{weekday:"long",day:"2-digit",month:"long"}).format(date)}</strong><span>${today?"Hoje":"Previsão"}</span></div></div><div class="tide-events">${events.map(event=>{const peak=event.height===highest;return `<div class="tide-event ${peak?"highest":""}"><div><time>${event.time}</time>${peak?'<span class="tide-peak-label">Maior altura do dia</span>':""}</div><strong>${fmtTwo.format(event.height)} m</strong></div>`}).join("")}</div></article>`;
   }).join("");
 }
+/* ---------- Fim tábua de maré ---------- */
 
 function registerWebMCP(){
   const context=document.modelContext;
   if(!context?.registerTool)return;
   try{
+    const recordYears=state.records.map(r=>r.year).filter(Number.isInteger);
+    const minYear=Math.min(2024,...recordYears);
+    const maxYear=Math.max(new Date().getFullYear()+1,...recordYears);
+    const webMcpYears=Array.from({length:maxYear-minYear+1},(_,index)=>minYear+index);
     context.registerTool({
       name:"set_dashboard_filters",
       title:"Filtrar painel operacional",
@@ -565,7 +613,7 @@ function registerWebMCP(){
       inputSchema:{
         type:"object",
         properties:{
-          years:{type:"array",items:{type:"integer",enum:[2024,2025,2026]}},
+          years:{type:"array",items:{type:"integer",enum:webMcpYears}},
           months:{type:"array",items:{type:"integer",minimum:1,maximum:12}}
         },
         required:["years","months"],
@@ -788,7 +836,14 @@ async function init(){
 }
 /** Planilha de navios chegou: monta filtros, lineup e indicadores e reaplica a visão da URL (anos e meses). */
 function loadOperations(payload){
-  state.records=payload.records;state.activeRecords=payload.activeRecords||[];state.gusaActiveRecords=payload.gusaActiveRecords||[];state.lineupRecords=payload.lineupRecords||[];state.dataUpdatedAt=payload.generatedAt||null;const today=new Date();state.gusaRecords=(payload.gusaRecords||[]).filter(r=>r.year===2026&&parseDate(r.departure)<=today);showDataSource(payload);
+  state.records=payload.records;state.activeRecords=payload.activeRecords||[];state.gusaActiveRecords=payload.gusaActiveRecords||[];state.lineupRecords=payload.lineupRecords||[];state.dataUpdatedAt=payload.generatedAt||null;
+  const today=new Date();
+  const completedGusa=(payload.gusaRecords||[]).filter(r=>parseDate(r.departure)<=today);
+  const gusaYears=[...new Set([...completedGusa,...state.gusaActiveRecords].map(r=>r.year).filter(Number.isInteger))].sort((a,b)=>a-b);
+  const currentYear=today.getFullYear();
+  state.gusaYear=gusaYears.includes(currentYear)?currentYear:(gusaYears.at(-1)||currentYear);
+  state.gusaRecords=completedGusa.filter(r=>r.year===state.gusaYear);
+  showDataSource(payload);
   setupFilters();setupLineup();setupCardDetails();setupActiveOperationDetails();
   state.dataLoaded=true;
   if(["operacional","ocupacao","lineup","mares"].includes(currentView()))applyUrl(location.search);
