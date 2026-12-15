@@ -405,8 +405,8 @@
       $("dischargeStatus").textContent = "Lendo a planilha de indicadores no Google…";
       window.renderDataSeal?.();
       const response = await fetch("/api/discharge", force ? { cache: "no-store" } : undefined);
-      if (!response.ok) throw new Error("Não foi possível carregar a base de descarga.");
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Não foi possível carregar a base de descarga.");
       initialize(data);
       const link = $("dischargeSheetLink");
       if (link && data.sheetUrl) { link.href = data.sheetUrl; link.hidden = false; }

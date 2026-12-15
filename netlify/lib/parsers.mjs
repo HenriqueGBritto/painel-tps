@@ -8,13 +8,13 @@ export const ANNUAL_SHEET_PATTERN = /^\d{4}$/;
 export const GUSA_SHEET_PATTERN = /^BASE_GUSA_\d{4}$/;
 export const isOperationsSheet = name => ANNUAL_SHEET_PATTERN.test(name) || GUSA_SHEET_PATTERN.test(name);
 
-export function parseOperationsWorkbook(workbook, source) {
+export function parseOperationsWorkbook(workbook, source, { allowMissingLineup = false } = {}) {
   const sheetNames = Object.keys(workbook.Sheets || {});
   const annualSheets = sheetNames.filter(name => ANNUAL_SHEET_PATTERN.test(name)).sort();
   const gusaSheets = sheetNames.filter(name => GUSA_SHEET_PATTERN.test(name)).sort();
   const missing = [];
   if (!annualSheets.length) missing.push("aba anual (ex.: 2026)");
-  if (!workbook.Sheets?.LINEUP) missing.push("LINEUP");
+  if (!allowMissingLineup && !workbook.Sheets?.LINEUP) missing.push("LINEUP");
   if (missing.length) throw new Error(`Abas obrigatórias ausentes: ${missing.join(", ")}.`);
   const rows = name => XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1, raw: true, defval: null });
   const date = value => {
@@ -23,9 +23,17 @@ export function parseOperationsWorkbook(workbook, source) {
       const parsed = XLSX.SSF.parse_date_code(value);
       if (parsed) return new Date(parsed.y, parsed.m - 1, parsed.d, parsed.H, parsed.M, parsed.S);
     }
-    if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value)) {
-      const parsed = new Date(value);
-      if (!Number.isNaN(parsed.getTime())) return parsed;
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+        const parsed = new Date(trimmed);
+        if (!Number.isNaN(parsed.getTime())) return parsed;
+      }
+      const br = /^(\d{1,2})\/(\d{1,2})\/(20\d\d)(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(trimmed);
+      if (br) {
+        const parsed = new Date(Number(br[3]), Number(br[2]) - 1, Number(br[1]), Number(br[4] || 0), Number(br[5] || 0), Number(br[6] || 0));
+        if (!Number.isNaN(parsed.getTime())) return parsed;
+      }
     }
     return null;
   };
@@ -84,7 +92,7 @@ export function parseOperationsWorkbook(workbook, source) {
       }
     }
   }
-  const lineupRows = rows("LINEUP");
+  const lineupRows = workbook.Sheets?.LINEUP ? rows("LINEUP") : [];
   const hasOffshoreWeight = lineupRows[0]?.some(cell => /AO\s+LARGO/i.test(String(cell || "")));
   const geportColumn = lineupRows[0]?.findIndex(cell => /GEPORT/i.test(String(cell || ""))) ?? -1;
   const offset = hasOffshoreWeight ? 1 : 0;

@@ -1,6 +1,17 @@
 {
-  "version": "v2.3.0",
+  "version": "v2.4.0",
   "releases": [
+    {
+      "version": "v2.4.0",
+      "date": "2026-12-15",
+      "title": "Alertas de Compras e Equipe, Fallback no Firestore e Segurança",
+      "notes": [
+        "Novos alertas no sino para Compras (RMS em aberto fora do prazo de 15/30 dias e categorias acima do orçamento) e Equipe (turnos futuros de assistente sem cobertura por férias).",
+        "Fallback automático no Firestore para /api/equipe e /api/compras (no mesmo padrão de Navios e Indicadores), com sinalização explícita de “dados em cache” no selo do cabeçalho e exibição da data real da última leitura quando desatualizada.",
+        "Leitura de todas as planilhas migrada para autenticação via conta de serviço com escopos exclusivamente de leitura (spreadsheets.readonly e drive.readonly), removendo dependência de links públicos.",
+        "Remoção de IDs/links de planilhas e snapshots iniciais (initial-*.json) do código-fonte, e carregamento silencioso da tábua de maré sem requisições 404 para 2027."
+      ]
+    },
     {
       "version": "v2.3.0",
       "date": "2026-12-15",

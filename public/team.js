@@ -442,7 +442,7 @@
     load,
     isLoaded: () => Boolean(state.data),
     VIEWS: Object.keys(VIEWS),
-    getMeta: () => state.data ? { origin: state.data.origin, generatedAt: state.data.generatedAt, changeLog: state.data.changeLog, files: state.data.files } : null,
+    getMeta: () => state.data ? { origin: state.data.origin, fallbackReason: state.data.fallbackReason, generatedAt: state.data.generatedAt, changeLog: state.data.changeLog, files: state.data.files } : null,
     getPeople: () => state.data?.people || [],
     getShiftSummary,
     openPerson,

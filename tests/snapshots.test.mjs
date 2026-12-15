@@ -1,21 +1,25 @@
 import assert from "node:assert/strict";
 import { test, beforeEach } from "node:test";
-import { useStore, readSnapshot, refreshKinds, requestRefresh, loadForServing, MIN_REFRESH_MS, MAX_AGE_MS } from "../netlify/lib/snapshots.mjs";
+import { useStore, useBackup, readSnapshot, readLastError, refreshKinds, requestRefresh, loadForServing, MIN_REFRESH_MS, MAX_AGE_MS } from "../netlify/lib/snapshots.mjs";
 
 let saved;
+let backedUp;
 beforeEach(() => {
   saved = new Map();
+  backedUp = [];
   useStore({ get: async key => saved.has(key) ? structuredClone(saved.get(key)) : null, setJSON: async (key, value) => { saved.set(key, structuredClone(value)); } });
+  useBackup(async (kind, snapshot) => { backedUp.push({ kind, generatedAt: snapshot.generatedAt }); });
 });
 
 const loaderAt = (iso, calls = []) => async kind => { calls.push(kind); return { kind, generatedAt: iso }; };
 
-test("primeiro acesso sem cópia lê a planilha e guarda", async () => {
+test("primeiro acesso sem cópia lê a planilha e guarda (incluindo cópia de reserva)", async () => {
   const calls = [];
   const data = await loadForServing("discharge", { loader: loaderAt("2026-10-13T12:00:00Z", calls), now: () => Date.parse("2026-10-13T12:00:00Z") });
   assert.equal(data.kind, "discharge");
   assert.deepEqual(calls, ["discharge"]);
   assert.equal((await readSnapshot("discharge")).generatedAt, "2026-10-13T12:00:00Z");
+  assert.deepEqual(backedUp, [{ kind: "discharge", generatedAt: "2026-10-13T12:00:00Z" }]);
 });
 
 test("com cópia recente, o acesso não lê o Google", async () => {
@@ -26,11 +30,16 @@ test("com cópia recente, o acesso não lê o Google", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("cópia antiga demais é relida; se a leitura falhar, a antiga continua valendo", async () => {
+test("cópia antiga demais é relida; se a leitura falhar, a antiga volta marcada como fallback e registra o erro", async () => {
   saved.set("snapshot-operations", { generatedAt: "2026-10-12T00:00:00Z", records: [1] });
   const now = () => Date.parse("2026-10-12T00:00:00Z") + MAX_AGE_MS + 1;
   const failing = async () => { throw new Error("Google fora"); };
-  assert.deepEqual((await loadForServing("operations", { loader: failing, now })).records, [1]);
+  const served = await loadForServing("operations", { loader: failing, now });
+  assert.deepEqual(served.records, [1]);
+  assert.equal(served.origin, "fallback");
+  assert.equal(served.fallbackReason, "Google fora");
+  assert.equal((await readLastError("operations")).message, "Google fora");
+  assert.equal(backedUp.length, 0, "falha não dispara gravação de reserva");
   await assert.rejects(loadForServing("discharge", { loader: failing, now }), /Google fora/, "sem cópia nenhuma, o erro sobe para a reserva da API");
 });
 
@@ -124,4 +133,16 @@ test("API /api/equipe: entrega a cópia guardada da planilha da equipe com o lin
   assert.equal(response.status, 200);
   assert.deepEqual(body.people, [{ id: "1", name: "Ana" }]);
   assert.equal(body.files[0].name, "Planilha da equipe TPS");
+});
+
+test("refreshKinds salva cópia de reserva para equipe e compras após leitura bem-sucedida", async () => {
+  const results = await refreshKinds(["team", "purchases"], {
+    loader: async kind => ({ kind, generatedAt: "2026-12-15T12:00:00Z", records: [] })
+  });
+  assert.equal(results.team.ok, true);
+  assert.equal(results.purchases.ok, true);
+  assert.deepEqual(backedUp, [
+    { kind: "team", generatedAt: "2026-12-15T12:00:00Z" },
+    { kind: "purchases", generatedAt: "2026-12-15T12:00:00Z" }
+  ]);
 });

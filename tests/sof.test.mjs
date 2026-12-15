@@ -149,17 +149,46 @@ test("SOF enviado substitui o do histórico, aprende o responsável e é complet
   sof.useSeed(null);
 });
 
-test("histórico embutido: 2025 e 2026, ocorrências com responsável e dicionário", () => {
-  const data = sof.seed();
-  const years = new Set(data.vessels.map(v => S.vesselMonth(v).year));
-  assert.deepEqual([...years].sort(), [2025, 2026]);
-  assert.ok(data.vessels.length > 150);
-  assert.ok(data.vessels.every(v => v.events.every(e => S.RESPONSIBLES.includes(e.responsible))));
-  assert.ok(Object.keys(data.dictionary).length > 500);
+test("histórico vazio quando não há initial-sof.json; com seed injetado preserva eventos e dicionário", () => {
+  sof.useSeed(null);
+  const empty = sof.seed();
+  assert.equal(empty.source, "Base SOF");
+  assert.deepEqual(empty.vessels, []);
+  assert.deepEqual(empty.dictionary, {});
+
+  try {
+    const sample = {
+      source: "teste",
+      vessels: [
+        { id: "base-001", source: "base", vessel: "NAVIO 2025", cargo: "TARUGO", operation: "EXPORTAÇÃO", tons: 12000,
+          operationStart: "2025-05-10T05:00:00.000Z", operationEnd: "2025-05-12T05:00:00.000Z",
+          events: [sof.expandEvent({ date: "2025-05-10", from: 120, minutes: 60, description: "Not worked due to rain." })] },
+        { id: "base-002", source: "base", vessel: "NAVIO 2026", cargo: "GUSA", operation: "EXPORTAÇÃO", tons: 25000,
+          operationStart: "2026-08-10T05:00:00.000Z", operationEnd: "2026-08-12T05:00:00.000Z",
+          events: [sof.expandEvent({ date: "2026-08-10", from: 120, minutes: 120, description: "Loading steel billets." })] }
+      ],
+      dictionary: { rain: { total: 1, by: { Rain: 1 } } }
+    };
+    sof.useSeed(sample);
+    const data = sof.seed();
+    const years = new Set(data.vessels.map(v => S.vesselMonth(v).year));
+    assert.deepEqual([...years].sort(), [2025, 2026]);
+    assert.ok(data.vessels.every(v => v.events.every(e => S.RESPONSIBLES.includes(e.responsible))));
+    assert.ok(Object.keys(data.dictionary).length > 0);
+  } finally {
+    sof.useSeed(null);
+  }
 });
 
 test("exportação: navio com resumo calculado e ocorrências sem campos internos", () => {
-  const vessel = sof.seed().vessels[0];
+  const vessel = {
+    id: "base-001", source: "base", vessel: "NAVIO EXPORT", cargo: "TARUGO", operation: "EXPORTAÇÃO", tons: 2400,
+    operationStart: "2026-06-01T03:00:00.000Z", operationEnd: "2026-06-03T03:00:00.000Z",
+    events: [
+      sof.expandEvent({ date: "2026-06-01", from: 60, minutes: 60, description: "Not worked due to rain." }),
+      sof.expandEvent({ date: "2026-06-01", from: 120, minutes: 600, description: "Loading steel billets." })
+    ]
+  };
   const row = sof.exportOf({ ...vessel, savedBy: { name: "Equipe", uid: "x" } });
   assert.equal(row.events.length, vessel.events.length);
   assert.equal(row.savedBy, "Equipe");
@@ -172,6 +201,7 @@ test("padrões: a descrição conhecida recebe o motivo, e o motivo define o res
   assert.deepEqual([event.reason, event.responsible, event.reasonText], ["C01", "Client", "Not worked due to awaiting cargo."]);
   assert.equal(sof.expandEvent({ start: "2026-10-22T04:00:00.000Z", minutes: 5, description: "Something never seen", responsible: "Port" }).responsible, "Port");
   const store = memoryStore();
+  await sof.learnFrom(store, [event]);
   assert.match((await sof.fixResponsible(store, "awaiting cargo transit", "Others", { name: "Teste" })).error, /motivo padrão/);
   assert.equal((await sof.dictionary(store))["awaiting cargo transit"].fixed, "Client");
   const s = S.vesselSummary({ operationStart: "2026-01-01T03:00:00.000Z", operationEnd: "2026-01-02T03:00:00.000Z", events: [
@@ -187,15 +217,12 @@ test("descrição: conserta o localizar/substituir antigo da Base SOF", () => {
   assert.equal(S.cleanDescription("Discharging.."), "Discharging.");
   assert.equal(S.cleanDescription("Not worked due to Not worked due to shifting gang.ing from hold 2 to hold 3."), "Not worked due to shifting gang from hold 2 to hold 3.");
   assert.equal(S.cleanDescription("Shifting gang from Hold No. 1. to Hold No. 6."), "Shifting gang from Hold No. 1. to Hold No. 6.");
-  assert.ok(!sof.seed().vessels.some(v => v.events.some(e => /[^.]\.\.$|due to not worked due/i.test(e.description))));
 });
 
 test("padrões: nome do navio, duplicados, berço, cliente e carga", () => {
-  const vessels = sof.seed().vessels;
-  assert.ok(!vessels.some(v => ["base-073", "base-122"].includes(v.id)));
-  const hobart = vessels.find(v => v.originalName === "INDUSTRIAL HOBART EXPORTAÇÃO");
-  assert.equal(hobart.vessel, "INDUSTRIAL HOBART");
-  const enriched = sof.enrich({ ...hobart, cargo: "CARRETEL / CAIXA" }, [{ vessel: "INDUSTRIAL HOBART EXPORTACAO", berthStart: hobart.berthStart || hobart.operationStart, berth: "Terminal 30 - 209 - 215", client: "SUBSEA7" }]);
+  const hobart = { id: "base-001", source: "base", vessel: "INDUSTRIAL HOBART", originalName: "INDUSTRIAL HOBART EXPORTAÇÃO",
+    operationStart: "2026-04-10T05:00:00.000Z", operationEnd: "2026-04-12T05:00:00.000Z", tons: 5000, events: [] };
+  const enriched = sof.enrich({ ...hobart, cargo: "CARRETEL / CAIXA" }, [{ vessel: "INDUSTRIAL HOBART EXPORTACAO", berthStart: hobart.operationStart, berth: "Terminal 30 - 209 - 215", client: "SUBSEA7" }]);
   assert.deepEqual([enriched.matched, enriched.berth, enriched.client, enriched.cargo], [true, "ARMAZÉM 30", "SUBSEA 7", "CARRETEL"]);
 });
 
