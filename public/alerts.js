@@ -39,6 +39,7 @@
       state.alerts = data.alerts || [];
       state.checkedAt = data.checkedAt;
       render();
+      window.refreshExecutiveSummary?.();
     } catch { /* sem conexão: tenta de novo na próxima rodada */ }
   }
 
@@ -77,6 +78,10 @@
     check();
   }
 
-  window.alertsPanel = { check };
+  window.alertsPanel = {
+    check,
+    getAlerts: () => state.alerts.slice(),
+    getCheckedAt: () => state.checkedAt
+  };
   start();
 })();

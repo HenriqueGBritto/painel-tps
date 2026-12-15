@@ -59,3 +59,19 @@ test("sw.js sincroniza versao com changelog.json, lista assets validos e nunca c
   assert.match(sw, /caches\.delete/);
   assert.match(sw, /pathname\.startsWith\("\/api\/"\)/);
 });
+
+test("index.html define aba Inicio padrao e styles.css segue tokens do BrandBook", () => {
+  const html = readPublic("index.html");
+  assert.match(html, /<nav class="side-nav"[^>]*>\s*<button type="button" class="side-link active" data-menu="inicio"/);
+  assert.match(html, /<section id="inicio" class="tab-panel active"/);
+  assert.ok(!html.includes('id="executiveSummary"'), "faixa executiva duplicada removida");
+  assert.match(html, /<section id="geral" class="tab-panel">/);
+
+  const css = readPublic("styles.css");
+  const start = css.indexOf("/* Aba Início");
+  const end = css.indexOf(".search-modal[hidden]");
+  assert.ok(start >= 0 && end > start, "seção CSS da aba Início presente");
+  const homeBlock = css.slice(start, end);
+  assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(homeBlock), "CSS da aba Início não deve usar cores hex literais fora de brand.css");
+  assert.ok(homeBlock.includes("var(--trl-vermelho)") && homeBlock.includes("var(--trl-branco)") && homeBlock.includes("var(--trl-cinza-200)"));
+});

@@ -1,6 +1,16 @@
 {
-  "version": "v2.4.0",
+  "version": "v2.5.0",
   "releases": [
+    {
+      "version": "v2.5.0",
+      "date": "2026-12-15",
+      "title": "Página Inicial “Agora no Terminal”",
+      "notes": [
+        "Nova aba Início (?aba=inicio) como página inicial padrão do painel, substituindo a antiga faixa superior repetida e mantendo o carregamento leve sem novas requisições.",
+        "Grid responsivo com os 4 blocos executivos (Navios operando agora com % concluído, ETA e próxima preamar; Ritmo do mês da descarga; Plantão atual da equipe; e Atenção agora com alertas ativos e próximos navios no Lineup) além de atalhos rápidos para as demais áreas.",
+        "Visual padronizado estritamente pelo BrandBook da Triunfo Logística e tokens de public/brand.css."
+      ]
+    },
     {
       "version": "v2.4.0",
       "date": "2026-12-15",

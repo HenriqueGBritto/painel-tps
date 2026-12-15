@@ -32,10 +32,11 @@
     <aside class="sidebar" id="sidebar" aria-label="Menu principal">
       <div class="sidebar-brand"><img src="/logo-triunfo-branco.svg" alt="Triunfo Logística"><span>PAINEL DE OPERAÇÕES</span></div>
       <nav class="side-nav" aria-label="Menu principal">
+        <button type="button" class="side-link active" data-menu="inicio" aria-current="page"><span aria-hidden="true">⌂</span> Início</button>
         <div class="side-group" data-group="operacao">
           <button type="button" class="side-group-toggle" aria-expanded="false" aria-controls="sideGroupOperacao">Operação<i aria-hidden="true"></i></button>
           <div class="side-group-items" id="sideGroupOperacao" hidden>
-            <button type="button" class="side-link active" data-menu="indicadores" aria-current="page"><span aria-hidden="true">▦</span> Indicadores</button>
+            <button type="button" class="side-link" data-menu="indicadores"><span aria-hidden="true">▦</span> Indicadores</button>
             <button type="button" class="side-link" data-menu="lineup"><span aria-hidden="true">▤</span> Lineup</button>
             <button type="button" class="side-link" data-menu="producao"><span aria-hidden="true">▥</span> Produção</button>
           </div>
@@ -84,19 +85,7 @@
     </header>
 
     <main>
-      <section class="exec-summary" id="executiveSummary" aria-label="Agora no Terminal" hidden>
-        <div class="exec-summary-head">
-          <div class="exec-summary-title">
-            <span class="exec-live-dot" aria-hidden="true"></span>
-            <p class="eyebrow">VISÃO EXECUTIVA</p>
-            <h2>Agora no Terminal</h2>
-            <span class="exec-summary-brief" id="execSummaryBrief"></span>
-          </div>
-          <button type="button" class="exec-summary-toggle" id="execSummaryToggle" aria-expanded="true" aria-controls="execSummaryGrid">Recolher</button>
-        </div>
-        <div class="exec-summary-grid" id="execSummaryGrid"></div>
-      </section>
-      <nav class="subnav" id="indicatorNav" aria-label="Categorias de indicadores">
+      <nav class="subnav" id="indicatorNav" aria-label="Categorias de indicadores" hidden>
         <button type="button" class="subtab active" data-indicator="operacional" aria-current="page">Operacional</button>
         <button type="button" class="subtab" data-indicator="ocupacao">Ocupação</button>
         <button type="button" class="subtab" data-indicator="descarga">Descarga</button>
@@ -115,7 +104,18 @@
         <button type="button" class="subtab" data-team="treinamentos">Treinamentos</button>
         <button type="button" class="subtab" data-team="importacao">Importação</button>
       </nav>
-      <section id="geral" class="tab-panel active">
+      <section id="inicio" class="tab-panel active" aria-label="Agora no Terminal">
+        <div class="home-head">
+          <div class="view-title">
+            <p class="eyebrow">VISÃO EXECUTIVA</p>
+            <h2>Agora no Terminal</h2>
+            <p class="home-subtitle">Resumo consolidado da operação em andamento com os dados já carregados no painel.</p>
+          </div>
+          <div class="home-quick-links" id="homeQuickLinks" aria-label="Atalhos rápidos"></div>
+        </div>
+        <div class="home-grid" id="homeGrid"></div>
+      </section>
+      <section id="geral" class="tab-panel">
         <div class="view-title" id="generalTitle"><p class="eyebrow">INDICADORES</p><h2>Operacional</h2></div>
         <div class="filter-row" aria-label="Filtros do painel">
           <div class="filter-group">

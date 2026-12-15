@@ -1,7 +1,7 @@
 const MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 const MONTHS_FULL = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 
-const state = { records: [], activeRecords: [], years: new Set(), months: new Set(), chartPoints: [], gusaRecords: [], gusaActiveRecords: [], gusaYear: null, lineupRecords: [], lineupDisplayRecords: [], lineupWarning: "", tideDays: null, tidePeaks: [], tideYears: [], tideAttemptedYears: new Set(), tideAvailableYears: null, menu: "indicadores", indicator: "operacional", lineupView: "planejamento", teamView: "resumo", gusaMonths: new Set(), activeDrawer: null, dataUpdatedAt: null, ready: false, dataLoaded: false, access: {} };
+const state = { records: [], activeRecords: [], years: new Set(), months: new Set(), chartPoints: [], gusaRecords: [], gusaActiveRecords: [], gusaYear: null, lineupRecords: [], lineupDisplayRecords: [], lineupWarning: "", tideDays: null, tidePeaks: [], tideYears: [], tideAttemptedYears: new Set(), tideAvailableYears: null, menu: "inicio", indicator: "operacional", lineupView: "planejamento", teamView: "resumo", gusaMonths: new Set(), activeDrawer: null, dataUpdatedAt: null, ready: false, dataLoaded: false, access: {} };
 const fmtInt = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
 const fmtOne = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const fmtTwo = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -334,7 +334,7 @@ function activateNavigation(){
   document.querySelectorAll("[data-indicator]").forEach(button=>{const active=button.dataset.indicator===state.indicator;button.classList.toggle("active",active);active?button.setAttribute("aria-current","page"):button.removeAttribute("aria-current")});
   document.querySelectorAll("[data-lineup]").forEach(button=>{const active=button.dataset.lineup===state.lineupView;button.classList.toggle("active",active);active?button.setAttribute("aria-current","page"):button.removeAttribute("aria-current")});
   document.querySelectorAll("[data-team]").forEach(button=>{const active=button.dataset.team===state.teamView;button.classList.toggle("active",active);active?button.setAttribute("aria-current","page"):button.removeAttribute("aria-current")});
-  const visible=indicatorMenu?(["descarga","pesagem"].includes(state.indicator)?state.indicator:"sof"):state.menu==="acessos"?"acessos":state.menu==="compras"?"compras":state.menu==="producao"?"producao":state.menu==="equipe"?"equipe":(state.lineupView==="mares"?"mares":"lineup");
+  const visible=state.menu==="inicio"?"inicio":indicatorMenu?(["descarga","pesagem"].includes(state.indicator)?state.indicator:"sof"):state.menu==="acessos"?"acessos":state.menu==="compras"?"compras":state.menu==="producao"?"producao":state.menu==="equipe"?"equipe":(state.lineupView==="mares"?"mares":"lineup");
   document.querySelectorAll(".tab-panel").forEach(panel=>panel.classList.toggle("active",panel.id===visible));
   document.body.dataset.indicator=state.indicator;
   $("generalTitle").querySelector("h2").textContent=state.indicator==="ocupacao"?"Ocupação de berço":"Operacional";
@@ -347,7 +347,7 @@ function activateNavigation(){
   window.teamPanel?.show(state.menu==="equipe"?state.teamView:null);
   window.accessPanel?.show(state.menu==="acessos");
   window.purchasesPanel?.show(state.menu==="compras");
-  renderExecutiveSummary();
+  renderHomeView();
   renderDataSeal();
   syncUrl();
 }
@@ -667,6 +667,7 @@ function registerWebMCP(){
 /* ---------- Visão na URL (aba, ano, mês e intervalo) ---------- */
 const urlState={applying:false,pending:null};
 function currentView(){
+  if(state.menu==="inicio")return "inicio";
   if(state.menu==="acessos")return "acessos";
   if(state.menu==="compras")return "compras";
   if(state.menu==="producao")return "producao";
@@ -713,7 +714,8 @@ function applyUrl(search){
   const target=TpsUrlState.parse(search);
   urlState.applying=true;
   try{
-    if(target.view==="acessos")state.menu="acessos";
+    if(target.view==="inicio")state.menu="inicio";
+    else if(target.view==="acessos")state.menu="acessos";
     else if(target.view==="compras")state.menu="compras";
     else if(target.view==="producao")state.menu="producao";
     else if(target.view==="equipe"||target.view.startsWith("equipe-")){state.menu="equipe";state.teamView=target.view==="equipe"?"resumo":target.view.slice(7)}
@@ -801,7 +803,7 @@ async function reloadOperationsAndIndicators(){
     if(state.dataLoaded)renderActiveOverview();
   }
   if(state.menu==="lineup"&&state.dataLoaded)renderLineup();
-  renderExecutiveSummary();
+  renderHomeView();
   renderDataSeal();
   window.alertsPanel?.check?.();
 }
@@ -896,9 +898,13 @@ function renderDataSeal(){
     seal.title="Horário em que o painel leu a planilha da equipe (1 vez por dia ou pelo botão Atualizar dados). Clique para ver o que mudou.";
     return;
   }
-  const meta=dischargeView?window.dischargePanel?.getMeta():state.dataMeta;
-  const base=dischargeView?"planilha de indicadores":"planilha de navios";
-  if(!meta){seal.dataset.level="loading";seal.textContent=dischargeView?"Lendo a planilha de indicadores…":"Lendo a planilha de navios…";seal.title="";return}
+  const homeUsesDischarge=state.menu==="inicio"&&!state.access.operations&&state.access.discharge;
+  if(state.menu==="inicio"&&!state.access.operations&&!state.access.discharge){
+    wrap.hidden=true;$("changesPanel").hidden=true;seal.setAttribute("aria-expanded","false");return;
+  }
+  const meta=(dischargeView||homeUsesDischarge)?window.dischargePanel?.getMeta():state.dataMeta;
+  const base=(dischargeView||homeUsesDischarge)?"planilha de indicadores":"planilha de navios";
+  if(!meta){seal.dataset.level="loading";seal.textContent=(dischargeView||homeUsesDischarge)?"Lendo a planilha de indicadores…":"Lendo a planilha de navios…";seal.title="";return}
   const status=TpsMetrics.freshness(meta,new Date());
   seal.dataset.level=status.level;
   seal.textContent=status.text;
@@ -952,34 +958,26 @@ function registerServiceWorker(){
   navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"}).catch(()=>{ /* SW opcional */ });
 }
 
-const EXEC_SUMMARY_HIDDEN_VIEWS=new Set(["acessos","pesagem"]);
 const normalizeSearch=value=>String(value??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
-function canShowExecutiveSummary(){
-  if(EXEC_SUMMARY_HIDDEN_VIEWS.has(currentView()))return false;
-  return canView("producao")||canView("lineup")||canView("descarga")||canView("equipe-servico");
-}
-function setupExecutiveSummary(){
-  const box=$("executiveSummary"),toggle=$("execSummaryToggle");
-  if(!box||!toggle)return;
-  let collapsed=window.innerWidth<=640;
-  try{
-    const saved=localStorage.getItem("tps-exec-collapsed");
-    if(saved==="1"||saved==="0")collapsed=saved==="1";
-  }catch{ /* sem armazenamento */ }
-  const apply=next=>{
-    collapsed=next;
-    box.classList.toggle("is-collapsed",collapsed);
-    toggle.setAttribute("aria-expanded",String(!collapsed));
-    toggle.textContent=collapsed?"Expandir":"Recolher";
-    try{localStorage.setItem("tps-exec-collapsed",collapsed?"1":"0")}catch{}
-  };
-  apply(collapsed);
-  toggle.addEventListener("click",()=>apply(!collapsed));
-  $("execSummaryGrid")?.addEventListener("click",async event=>{
-    const card=event.target.closest("[data-exec-nav]");
-    if(!card)return;
-    const target=card.dataset.execNav;
-    const vessel=card.dataset.execVessel||"";
+function setupHomeView(){
+  const root=$("inicio");
+  if(!root)return;
+  root.addEventListener("click",async event=>{
+    const lineupBtn=event.target.closest("[data-home-lineup-id]");
+    if(lineupBtn){
+      if(!canView("lineup"))return;
+      const rows=lineupDisplayRows(new Date());
+      const display=rows.find(item=>item.row.id===lineupBtn.dataset.homeLineupId);
+      state.menu="lineup";state.lineupView="planejamento";
+      activateNavigation();
+      if(display)openLineupDetail(display);
+      syncUrl({replace:false});
+      return;
+    }
+    const navBtn=event.target.closest("[data-home-nav]");
+    if(!navBtn)return;
+    const target=navBtn.dataset.homeNav;
+    const vessel=navBtn.dataset.homeVessel||"";
     if(!canView(target))return;
     applyUrl(vessel&&target==="producao"?`?aba=producao&navio=${encodeURIComponent(vessel)}`:`?aba=${target}`);
     syncUrl({replace:false});
@@ -989,101 +987,141 @@ function setupExecutiveSummary(){
     }
   });
 }
-function renderExecutiveSummary(){
-  const box=$("executiveSummary"),grid=$("execSummaryGrid"),brief=$("execSummaryBrief");
-  if(!box||!grid)return;
-  const visible=canShowExecutiveSummary();
-  box.hidden=!visible;
-  if(!visible)return;
-  const cards=[];
-  const briefParts=[];
-
-  if(canView("producao")){
-    const prodData=window.productionPanel?.isLoaded?.()?Object.values(window.productionPanel.getData()||{}):[];
-    const activeKeys=new Set((state.activeRecords||[]).map(r=>vesselKey(r.vessel)));
-    const prodActive=prodData.filter(item=>activeKeys.has(vesselKey(item.vessel)));
-    const chosenProd=(prodActive.length?prodActive:prodData).slice().sort((a,b)=>(b.start?.getTime()||0)-(a.start?.getTime()||0))[0]||null;
-    let title="Produção atual",tag="Produção",tagClass="",main="Aguardando leitura",meta="Clique para acompanhar navios em operação",sub="Porões, ritmo e saldo previsto",pct=null,navVessel="";
-    if(chosenProd){
-      navVessel=chosenProd.vessel;
-      main=chosenProd.vessel;
-      pct=chosenProd.planned>0?Math.max(0,chosenProd.produced/chosenProd.planned*100):null;
-      tag=pct!==null?`${fmtOne.format(pct)}% concluído`:"Em acompanhamento";
-      tagClass=pct!==null&&pct>=90?"is-ok":"";
-      const etaText=chosenProd.eta?fmtDateTime.format(chosenProd.eta):"ETA indisponível";
-      const tideRef=chosenProd.eta||(pct!==null&&pct>=100?new Date():null);
-      const tideText=tideRef?tideDetail(tideRef):"Maré após previsão de ETA";
-      meta=`ETA: ${etaText}`;
-      sub=`Preamar: ${tideText}`;
-      briefParts.push(`${chosenProd.vessel}${pct!==null?` (${fmtOne.format(pct)}%)`:""}`);
-    }else if(state.dataLoaded&&state.activeRecords.length){
-      const ov=state.activeRecords[0];
-      const gusa=matchingActiveRecord(ov,state.gusaActiveRecords);
-      const lineup=matchingLineupRecord(ov.vessel);
-      const fc=activeForecast(ov,gusa,lineup);
-      navVessel=ov.vessel;
-      main=ov.vessel;
-      pct=fc.planned>0&&fc.produced!==null?Math.max(0,fc.produced/fc.planned*100):null;
-      tag=pct!==null?`${fmtOne.format(pct)}% concluído`:"Em operação";
-      const etaText=fc.remaining===0?"Previsto atingido":fc.etaDate?fmtDateTime.format(fc.etaDate):"ETA em apuração";
-      const tideRef=fc.etaDate||(fc.remaining===0?new Date():null);
-      const tideText=tideRef?tideDetail(tideRef):"Aguardando previsão";
-      meta=`ETA: ${etaText}`;
-      sub=`Preamar: ${tideText}`;
-      briefParts.push(`${ov.vessel}${pct!==null?` (${fmtOne.format(pct)}%)`:""}`);
-    }else if(state.dataLoaded){
-      main="Sem navio atracado agora";
-      meta="Clique para consultar o histórico na aba Produção";
-      sub="";
-    }
-    cards.push(`<button type="button" class="exec-card" data-exec-nav="producao" data-exec-vessel="${escapeHtml(navVessel)}"><div class="exec-card-top"><span>${title}</span><span class="exec-card-tag ${tagClass}">${escapeHtml(tag)}</span></div><div class="exec-card-main">${escapeHtml(main)}</div>${pct!==null?`<div class="exec-progress"><i style="width:${Math.min(100,pct)}%"></i></div>`:""}<div class="exec-card-meta">${escapeHtml(meta)}</div>${sub?`<div class="exec-card-sub">${escapeHtml(sub)}</div>`:""}</button>`);
+function renderHomeView(){
+  const grid=$("homeGrid"),quickLinks=$("homeQuickLinks");
+  if(!grid||currentView()!=="inicio")return;
+  if(quickLinks){
+    const links=[
+      ["lineup","Lineup →"],
+      ["producao","Produção →"],
+      ["operacional","Indicadores →"],
+      ["compras","Compras →"],
+      ["equipe","Equipe →"]
+    ].filter(([view])=>canView(view));
+    quickLinks.innerHTML=links.map(([view,label])=>`<button type="button" class="home-quick-btn" data-home-nav="${view}">${label}</button>`).join("");
   }
 
-  if(canView("lineup")){
-    const rows=state.dataLoaded?lineupDisplayRows(new Date()):[];
-    const berthed=rows.filter(item=>item.active);
-    const nowMs=Date.now();
-    const upcoming=rows.filter(item=>!item.active&&item.end&&item.end.getTime()>nowMs).sort((a,b)=>(a.start?.getTime()||0)-(b.start?.getTime()||0));
-    const focus=berthed[0]||upcoming[0]||null;
-    let tag="Lineup",main="Lendo programação…",meta="Janelas de berços e tábua de maré",sub="";
-    if(state.dataLoaded){
-      tag=berthed.length?`${berthed.length} ${berthed.length===1?"atracado":"atracados"}`:`${upcoming.length} ${upcoming.length===1?"previsto":"previstos"}`;
-      if(focus){
-        main=focus.row.vessel;
-        const refDate=focus.active?new Date():(parseDate(focus.row.plannedBerthStart)||focus.start);
-        meta=`${escapeHtml(focus.berth)} · ${focus.active?"Atracado agora":`ETA ${refDate?fmtDateTime.format(refDate):"—"}`}`;
-        const tideRef=focus.active?(parseDate(focus.row.plannedBerthEnd)||new Date()):(parseDate(focus.row.plannedBerthEnd)||refDate);
-        sub=`Preamar: ${tideDetail(tideRef)}`;
-      }else{
-        main="Sem janelas no período";
-        meta="Clique para abrir a agenda de berços";
+  const cards=[];
+  const now=new Date();
+  const nowMs=now.getTime();
+  const lineupRows=state.dataLoaded?lineupDisplayRows(now):[];
+
+  if(canView("producao")||canView("lineup")){
+    const prodList=window.productionPanel?.isLoaded?.()?Object.values(window.productionPanel.getData()||{}):[];
+    const vesselEntries=[];
+    if(state.dataLoaded&&state.activeRecords.length){
+      state.activeRecords.forEach(ov=>{
+        const key=vesselKey(ov.vessel);
+        const prodMatch=prodList.find(item=>vesselKey(item.vessel)===key)||null;
+        const gusa=matchingActiveRecord(ov,state.gusaActiveRecords);
+        const lineup=matchingLineupRecord(ov.vessel);
+        const lineupDisplay=lineupRows.find(item=>item.row.vessel&&vesselKey(item.row.vessel)===key)||null;
+        const fc=activeForecast(ov,gusa,lineup);
+        const pct=prodMatch?(prodMatch.planned>0?Math.max(0,prodMatch.produced/prodMatch.planned*100):null):(fc.planned>0&&fc.produced!==null?Math.max(0,fc.produced/fc.planned*100):null);
+        const etaDate=prodMatch?prodMatch.eta:fc.etaDate;
+        const etaText=prodMatch?(etaDate?fmtDateTime.format(etaDate):"ETA indisponível"):(fc.remaining===0?"Previsto atingido":etaDate?fmtDateTime.format(etaDate):"ETA em apuração");
+        const tideRef=etaDate||((prodMatch?pct!==null&&pct>=100:fc.remaining===0)?now:null);
+        vesselEntries.push({
+          name:prodMatch?.vessel||ov.vessel,
+          cargo:prodMatch?.cargo||ov.cargo||lineup?.cargo||"Carga",
+          berth:ov.berth||lineup?.berth||"Berço não informado",
+          pct,
+          etaText,
+          tideText:tideRef?tideDetail(tideRef):"Aguardando previsão",
+          targetView:canView("producao")?"producao":(lineupDisplay&&canView("lineup")?"lineup-detail":(canView("lineup")?"lineup":"operacional")),
+          vesselParam:prodMatch?.vessel||ov.vessel,
+          lineupId:lineupDisplay?.row?.id||""
+        });
+      });
+    }else if(!state.dataLoaded&&prodList.length&&canView("producao")){
+      const recent=prodList.slice().sort((a,b)=>(b.start?.getTime()||0)-(a.start?.getTime()||0))[0];
+      if(recent){
+        const pct=recent.planned>0?Math.max(0,recent.produced/recent.planned*100):null;
+        const etaText=recent.eta?fmtDateTime.format(recent.eta):"ETA indisponível";
+        const tideRef=recent.eta||(pct!==null&&pct>=100?now:null);
+        vesselEntries.push({
+          name:recent.vessel,
+          cargo:recent.cargo||"Carga",
+          berth:"Produção",
+          pct,
+          etaText,
+          tideText:tideRef?tideDetail(tideRef):"Aguardando previsão",
+          targetView:"producao",
+          vesselParam:recent.vessel,
+          lineupId:""
+        });
       }
     }
-    cards.push(`<button type="button" class="exec-card" data-exec-nav="lineup"><div class="exec-card-top"><span>Lineup & Maré</span><span class="exec-card-tag">${escapeHtml(tag)}</span></div><div class="exec-card-main">${escapeHtml(main)}</div><div class="exec-card-meta">${meta}</div>${sub?`<div class="exec-card-sub">${escapeHtml(sub)}</div>`:""}</button>`);
+
+    let vesselsBody="";
+    if(!state.dataLoaded&&state.access.operations&&!vesselEntries.length){
+      vesselsBody=state.operationsError
+        ?`<p class="home-empty">Não foi possível ler os navios agora (${escapeHtml(state.operationsError)}).</p>`
+        :'<p class="home-empty">Lendo os navios em operação…</p>';
+    }else if(!vesselEntries.length){
+      vesselsBody='<p class="home-empty">Nenhum navio operando no berço neste momento.</p>';
+    }else{
+      vesselsBody=`<div class="home-vessels">${vesselEntries.map(entry=>{
+        const attrs=entry.targetView==="lineup-detail"&&entry.lineupId
+          ?`data-home-lineup-id="${escapeHtml(entry.lineupId)}"`
+          :`data-home-nav="${escapeHtml(entry.targetView==="lineup-detail"?"lineup":entry.targetView)}" data-home-vessel="${escapeHtml(entry.vesselParam)}"`;
+        return `<button type="button" class="home-vessel" ${attrs}>
+          <div class="home-vessel-top">
+            <span class="home-vessel-title"><span class="home-vessel-name">${escapeHtml(entry.name)}</span><span class="home-tag">${escapeHtml(entry.cargo)}</span></span>
+            ${entry.pct!==null?`<span class="home-vessel-pct">${fmtOne.format(entry.pct)}% concluído</span>`:`<span class="home-tag">Em operação</span>`}
+          </div>
+          ${entry.pct!==null?`<div class="home-bar"><span style="width:${Math.min(100,entry.pct)}%"></span></div>`:""}
+          <div class="home-meta-row">
+            <span><strong>ETA término:</strong> ${escapeHtml(entry.etaText)}</span>
+            <span><strong>Berço:</strong> ${escapeHtml(entry.berth)}</span>
+            <span><strong>Próx. preamar:</strong> ${escapeHtml(entry.tideText)}</span>
+          </div>
+        </button>`;
+      }).join("")}</div>`;
+    }
+    const navTarget=canView("producao")?"producao":"lineup";
+    const navLabel=canView("producao")?"Produção →":"Lineup →";
+    cards.push(`<section class="home-card">
+      <div class="home-card-head">
+        <h3>Navios operando agora</h3>
+        <div class="home-card-head-actions">
+          <span class="home-tag ${vesselEntries.length?"is-accent":""}">${vesselEntries.length} ${vesselEntries.length===1?"ativo":"ativos"}</span>
+          <button type="button" class="home-card-link" data-home-nav="${navTarget}">${navLabel}</button>
+        </div>
+      </div>
+      ${vesselsBody}
+    </section>`);
   }
 
   if(canView("descarga")){
     const summary=window.dischargePanel?.getForecastSummary?.();
-    let tag="Indicadores",tagClass="",main="Descarga do mês",meta="Clique para abrir ritmo vs. meta",sub="Carregamento sob demanda da aba",pct=null;
+    let tag="Indicadores",tagClass="",body=`<div class="home-big-num">Descarga do mês</div><p class="home-sub-num">Carregamento sob demanda ao abrir a aba.</p><div class="home-meta-row"><span>Clique para abrir realizado vs. meta e ritmo diário →</span></div>`;
     if(summary){
       const {monthName,forecast}=summary;
       if(forecast){
         const goal=forecast.plan||forecast.challenge;
-        pct=goal?Math.max(0,goal.share*100):null;
-        tag=goal?(goal.reached?"Meta atingida":goal.onTrack?"No ritmo":`${fmtInt.format(pct)}% do plano`):monthName;
+        const pct=goal?Math.max(0,goal.share*100):null;
+        tag=goal?(goal.reached?"Meta atingida":goal.onTrack?"No ritmo":`${fmtInt.format(pct)}% da meta`):monthName;
         tagClass=goal?(goal.onTrack||goal.reached?"is-ok":"is-warn"):"";
-        main=`${fmtInt.format(forecast.pace)} t/dia`;
-        meta=goal?`Projeção ${fmtInt.format(forecast.projection)} t de ${fmtInt.format(goal.value)} t`:`Realizado ${fmtInt.format(forecast.realized)} t em ${monthName}`;
-        sub=`Até ${forecast.lastDate.slice(8,10)}/${forecast.lastDate.slice(5,7)} · ${forecast.remaining} ${forecast.remaining===1?"dia restante":"dias restantes"}`;
-        briefParts.push(`Descarga ${fmtInt.format(forecast.pace)} t/dia`);
+        const barClass=goal&&(goal.onTrack||goal.reached)?"is-dark":"";
+        const needed=goal?(goal.neededPerDay>0?`${fmtInt.format(goal.neededPerDay)} t/dia`:"meta no ritmo"):"—";
+        body=`<div class="home-big-num">${fmtInt.format(forecast.realized)} t</div>
+          <div class="home-sub-num">${goal?`Meta do mês: <strong>${fmtInt.format(goal.value)} t</strong> (${fmtOne.format(pct)}% atingido)`:`Ritmo em ${escapeHtml(monthName)}: <strong>${fmtInt.format(forecast.pace)} t/dia</strong>`}</div>
+          ${pct!==null?`<div class="home-bar ${barClass}"><span style="width:${Math.min(100,pct)}%"></span></div>`:""}
+          <div class="home-meta-row">
+            <span><strong>Projeção:</strong> ${fmtInt.format(forecast.projection)} t</span>
+            <span><strong>Necessário:</strong> ${escapeHtml(needed)}</span>
+            <span>Até ${forecast.lastDate.slice(8,10)}/${forecast.lastDate.slice(5,7)} (${forecast.remaining} ${forecast.remaining===1?"dia rest.":"dias rest."})</span>
+          </div>`;
       }else{
         tag=monthName;
-        main="Sem descarga no mês";
-        meta="Ainda sem registros finalizados neste mês";
-        sub="Clique para ver o histórico completo";
+        body=`<div class="home-big-num">Sem descarga no mês</div><p class="home-sub-num">Ainda sem registros finalizados em ${escapeHtml(monthName)}.</p><div class="home-meta-row"><span>Clique para consultar o histórico →</span></div>`;
       }
     }
-    cards.push(`<button type="button" class="exec-card" data-exec-nav="descarga"><div class="exec-card-top"><span>Indicadores · Descarga</span><span class="exec-card-tag ${tagClass}">${escapeHtml(tag)}</span></div><div class="exec-card-main">${escapeHtml(main)}</div>${pct!==null?`<div class="exec-progress"><i style="width:${Math.min(100,pct)}%"></i></div>`:""}<div class="exec-card-meta">${escapeHtml(meta)}</div>${sub?`<div class="exec-card-sub">${escapeHtml(sub)}</div>`:""}</button>`);
+    cards.push(`<button type="button" class="home-card home-card-button" data-home-nav="descarga">
+      <div class="home-card-head"><h3>Ritmo do mês (Descarga)</h3><span class="home-tag ${tagClass}">${escapeHtml(tag)}</span></div>
+      ${body}
+    </button>`);
   }
 
   if(canView("equipe-servico")){
@@ -1092,31 +1130,63 @@ function renderExecutiveSummary(){
       if(!T)return null;
       const shift=T.currentShift();
       const rotation=T.rotation(shift.date);
-      return {loaded:false,shift,rotation,teamCode:rotation?(shift.kind==="D"?rotation.day:rotation.night):null,assistants:[]};
+      return {loaded:false,shift,rotation,teamCode:rotation?(shift.kind==="D"?rotation.day:rotation.night):null,hours:shift.kind==="D"?"07h–19h":"19h–07h",assistants:[],presentCount:0,absentCount:0,coveredCount:0,uncoveredCount:0};
     })();
-    let tag="Turno atual",main="Equipe de serviço",meta="Clique para ver a escala do dia",sub="";
+    let tag="Escala",body='<p class="home-empty">Clique para abrir a escala do turno.</p>';
     if(shiftInfo){
-      const shiftLabel=shiftInfo.shift.kind==="D"?"Diurno · 07h–19h":"Noturno · 19h–07h";
-      tag=shiftInfo.teamCode?`Equipe ${shiftInfo.teamCode}`:shiftLabel;
+      const shiftWord=shiftInfo.shift.kind==="D"?"Turno Diurno":"Turno Noturno";
+      const teamLabel=shiftInfo.teamCode?`Equipe ${shiftInfo.teamCode}`:"Escala";
+      tag=shiftInfo.teamCode?teamLabel:"Turno";
+      const pill=`<span class="home-shift-pill">${escapeHtml(shiftWord)} · ${escapeHtml(teamLabel)} (${escapeHtml(shiftInfo.hours||"")})</span>`;
       if(shiftInfo.loaded){
         const names=shiftInfo.assistants.map(p=>p.name);
-        main=names.length?names.join(", "):`Equipe ${shiftInfo.teamCode||"—"}`;
-        meta=names.length?`Assistente${names.length>1?"s":""} no ${shiftLabel.toLowerCase()}`:`${shiftInfo.presentCount} presentes · clique para ver detalhes`;
-        sub=shiftInfo.rotation?`${shiftInfo.rotation.dayOfBlock}º dia do plantão · ${shiftLabel}`:shiftLabel;
-        if(names.length)briefParts.push(`Assist.: ${names[0]}${names.length>1?` +${names.length-1}`:""}`);
+        const absNote=shiftInfo.absentCount===0?"nenhuma":(shiftInfo.uncoveredCount?`${shiftInfo.uncoveredCount} sem cobertura`:"com cobertura");
+        body=`<div class="home-shift-box">${pill}
+          <div class="home-metric">Assistente${names.length>1?"s":""} escalado${names.length>1?"s":""}: <strong>${names.length?escapeHtml(names.join(", ")):"Sem assistente listado"}</strong></div>
+          <div class="home-meta-row">
+            <span><strong>Presentes na escala:</strong> ${fmtInt.format(shiftInfo.presentCount)} colaboradores</span>
+            <span><strong>Ausências hoje:</strong> ${fmtInt.format(shiftInfo.absentCount)} (${escapeHtml(absNote)})</span>
+          </div>
+        </div>`;
       }else{
-        main=shiftInfo.teamCode?`Plantão Equipe ${shiftInfo.teamCode}`:shiftLabel;
-        meta=`${shiftLabel} · clique para carregar assistentes`;
-        sub=shiftInfo.rotation?`${shiftInfo.rotation.dayOfBlock}º dia da escala 2x2`:"";
+        body=`<div class="home-shift-box">${pill}
+          <div class="home-metric">${shiftInfo.rotation?`Escala 2x2: <strong>${shiftInfo.rotation.dayOfBlock}º dia do plantão</strong>`:"Plantão em andamento"}</div>
+          <div class="home-meta-row"><span>Clique para carregar os assistentes escalados e coberturas →</span></div>
+        </div>`;
       }
     }
-    cards.push(`<button type="button" class="exec-card" data-exec-nav="equipe-servico"><div class="exec-card-top"><span>Equipe · Turno</span><span class="exec-card-tag">${escapeHtml(tag)}</span></div><div class="exec-card-main">${escapeHtml(main)}</div><div class="exec-card-meta">${escapeHtml(meta)}</div>${sub?`<div class="exec-card-sub">${escapeHtml(sub)}</div>`:""}</button>`);
+    cards.push(`<button type="button" class="home-card home-card-button" data-home-nav="equipe-servico">
+      <div class="home-card-head"><h3>Plantão atual</h3><span class="home-tag">${escapeHtml(tag)}</span></div>
+      ${body}
+    </button>`);
+  }
+
+  if(canView("lineup")||canView("indicadores")||canView("compras")||canView("equipe")){
+    const alerts=window.alertsPanel?.getAlerts?.()||[];
+    const checkedAt=window.alertsPanel?.getCheckedAt?.();
+    const visibleAlerts=alerts.slice(0,3);
+    const alertsHtml=visibleAlerts.length
+      ?`<div class="home-alerts-list">${visibleAlerts.map(alert=>`<button type="button" class="home-alert-item is-${escapeHtml(alert.level||"info")}" data-home-nav="${escapeHtml(alert.view||"operacional")}"><strong>${escapeHtml(alert.title)}</strong><span>${escapeHtml(alert.detail)}</span></button>`).join("")}</div>${alerts.length>3?`<p class="home-alerts-more">+ ${alerts.length-3} alerta(s) no sino do cabeçalho</p>`:""}`
+      :`<p class="home-empty">${checkedAt?"Nenhum alerta ativo no momento.":"Conferindo alertas do painel…"}</p>`;
+    const upcoming=canView("lineup")&&state.dataLoaded
+      ?lineupRows.filter(item=>!item.active&&item.end&&item.end.getTime()>nowMs).sort((a,b)=>(a.start?.getTime()||0)-(b.start?.getTime()||0)).slice(0,3)
+      :[];
+    const nextHtml=canView("lineup")
+      ?`<div class="home-lineup-next"><strong>Próximos no Lineup:</strong>${upcoming.length?`<div class="home-lineup-items">${upcoming.map(item=>`<button type="button" class="home-lineup-item" data-home-lineup-id="${escapeHtml(item.row.id)}">${escapeHtml(item.row.vessel)} · ${item.start?escapeHtml(fmtDateTime.format(item.start)):"Previsto"}${item.row.cargo?` · ${escapeHtml(item.row.cargo)}`:""}</button>`).join("")}</div>`:' <span class="home-empty">sem navios previstos na janela atual.</span>'}</div>`
+      :"";
+    cards.push(`<section class="home-card">
+      <div class="home-card-head">
+        <h3>Atenção agora</h3>
+        <span class="home-tag ${alerts.length?"is-accent":""}">${alerts.length} ${alerts.length===1?"alerta":"alertas"}</span>
+      </div>
+      ${alertsHtml}
+      ${nextHtml}
+    </section>`);
   }
 
   grid.innerHTML=cards.join("");
-  if(brief)brief.textContent=briefParts.join(" · ");
 }
-window.refreshExecutiveSummary=renderExecutiveSummary;
+window.refreshExecutiveSummary=renderHomeView;
 
 function setupGlobalSearch(){
   const modal=$("globalSearchModal"),button=$("globalSearchButton"),input=$("globalSearchInput"),resultsBox=$("globalSearchResults"),statusBox=$("globalSearchStatus"),closeBtn=$("globalSearchClose");
@@ -1346,7 +1416,7 @@ async function init(){
   const {can}=await window.TpsAuth.ready;
   state.access=can;applyAccess();
   if(!TpsUrlState.VIEWS.some(canView)){showNoAccess();return}
-  setupExecutiveSummary();setupGlobalSearch();
+  setupHomeView();setupGlobalSearch();
   const operations=can.operations?fetch("/api/data").then(async response=>{const body=await response.json().catch(()=>({}));if(!response.ok)return{__error:new Error(body.error||"Não foi possível carregar a base operacional.")};return{payload:body}},error=>({__error:error})):null;
   if(can.discharge)window.dischargePanel?.setup();
   urlState.applying=true;setupNavigation();
@@ -1356,6 +1426,8 @@ async function init(){
   $("monthlyChart").addEventListener("mousemove",handleChartMove);$("monthlyChart").addEventListener("mouseleave",()=>$("chartTooltip").style.opacity=0);$("monthlyChart").addEventListener("click",handleChartClick);$("closeDrawer").addEventListener("click",closeDrawer);$("drawerBackdrop").addEventListener("click",closeDrawer);document.addEventListener("keydown",e=>{if(e.key==="Escape")closeDrawer()});window.addEventListener("resize",()=>{clearTimeout(window.__resize);window.__resize=setTimeout(()=>{if(state.dataLoaded)render()},120)});
   state.ready=true;urlState.applying=false;applyUrl(location.search);
   const showOperationsError=error=>{
+    state.operationsError=error?.message||"Erro de leitura";
+    renderHomeView();
     const seal=$("updatedAt");if(seal){seal.dataset.level="critical";seal.textContent="Planilha de navios indisponível";seal.title=error.message;}
     const message=`<div class="empty"><strong>Não foi possível ler a planilha de navios.</strong><p>${escapeHtml(error.message)} Recarregue a página em alguns minutos.</p></div>`;
     $("lineupGantt").innerHTML=message;$("generalTitle").insertAdjacentHTML("afterend",message);
@@ -1364,6 +1436,7 @@ async function init(){
 }
 /** Planilha de navios chegou: monta filtros, lineup e indicadores e reaplica a visão da URL (anos e meses). */
 function loadOperations(payload){
+  state.operationsError="";
   state.records=payload.records;state.activeRecords=payload.activeRecords||[];state.gusaActiveRecords=payload.gusaActiveRecords||[];state.lineupRecords=payload.lineupRecords||[];state.lineupWarning=payload.lineupWarning||"";state.dataUpdatedAt=payload.generatedAt||null;
   const today=new Date();
   const completedGusa=(payload.gusaRecords||[]).filter(r=>parseDate(r.departure)<=today);
@@ -1375,27 +1448,27 @@ function loadOperations(payload){
   setupFilters();setupLineup();setupCardDetails();setupActiveOperationDetails();
   state.dataLoaded=true;
   if(["operacional","ocupacao","lineup","mares"].includes(currentView()))applyUrl(location.search);
-  renderExecutiveSummary();
+  renderHomeView();
   renderDataSeal();
-  setInterval(()=>{renderActiveOverview();refreshActiveOperationDetail();renderLineup();renderExecutiveSummary()},60000);
+  setInterval(()=>{renderActiveOverview();refreshActiveOperationDetail();renderLineup();renderHomeView()},60000);
   registerWebMCP();
 }
 /** Pessoa logada sem nenhuma tela liberada. */
 function showNoAccess(){
   document.querySelectorAll(".subnav,.tab-panel").forEach(node=>{node.hidden=true;node.classList.remove("active")});
-  $("dataSealWrap").hidden=true;$("refreshData").hidden=true;$("exportMenu").hidden=true;$("executiveSummary").hidden=true;$("globalSearchButton").hidden=true;
+  $("dataSealWrap").hidden=true;$("refreshData").hidden=true;$("exportMenu").hidden=true;$("globalSearchButton").hidden=true;
   const name=window.TpsAuth.user?.name||"";
   document.querySelector("main").insertAdjacentHTML("beforeend",`<section class="no-access"><p class="eyebrow">ACESSO</p><h2>Olá${name?`, ${escapeHtml(name)}`:""}.</h2><p>Seu login está ativo, mas ainda não tem nenhuma tela liberada. Peça ao administrador do painel para liberar as telas que você precisa usar.</p><p>Depois que ele liberar, recarregue a página.</p><div class="no-access-actions"><button type="button" class="act-button is-primary" onclick="location.reload()">Recarregar</button><button type="button" class="act-button" data-logout>Sair</button></div></section>`);
 }
 /** Abre uma tela pelo nome da aba (alertas e atalhos). */
 window.openView=view=>{if(!canView(view))return;applyUrl(`?aba=${view}`);syncUrl()};
 /* Telas de cada menu e o acesso que libera cada uma (o servidor confere de novo em cada pedido). */
-const VIEW_ACCESS={operacional:"indicadores",ocupacao:"indicadores",descarga:"indicadores",pesagem:"indicadores",lineup:"lineup",mares:"lineup",producao:"producao",acessos:"admin",compras:"compras"};
+const VIEW_ACCESS={inicio:["indicadores","lineup","producao","compras","equipe"],operacional:"indicadores",ocupacao:"indicadores",descarga:"indicadores",pesagem:"indicadores",lineup:"lineup",mares:"lineup",producao:"producao",acessos:"admin",compras:"compras"};
 const canView=view=>{if(view.startsWith("equipe"))return Boolean(state.access.equipe);const need=[].concat(VIEW_ACCESS[view]||[]);return need.some(key=>state.access[key])};
 /** Esconde menus, grupos e subabas sem acesso. */
 function applyAccess(){
   const has=key=>Boolean(state.access[key]);
-  document.querySelectorAll("[data-menu]").forEach(button=>{const menu=button.dataset.menu;button.hidden=menu==="acessos"?!has("admin"):!has(menu)});
+  document.querySelectorAll("[data-menu]").forEach(button=>{const menu=button.dataset.menu;button.hidden=menu==="inicio"?!canView("inicio"):menu==="acessos"?!has("admin"):!has(menu)});
   document.querySelectorAll("[data-indicator]").forEach(button=>{button.hidden=!has("indicadores")});
   document.querySelectorAll(".side-group").forEach(group=>{group.hidden=!group.querySelector(".side-link:not([hidden])")});
 }
@@ -1405,7 +1478,8 @@ function allowedView(){
   const first=TpsUrlState.VIEWS.find(canView);
   if(!first){state.menu=null;return}
   const target=TpsUrlState.parse(`?aba=${first}`).view;
-  if(target==="acessos")state.menu="acessos";
+  if(target==="inicio")state.menu="inicio";
+  else if(target==="acessos")state.menu="acessos";
   else if(target==="compras")state.menu="compras";
   else if(target==="producao")state.menu="producao";
   else if(target.startsWith("equipe")){state.menu="equipe";state.teamView="resumo"}

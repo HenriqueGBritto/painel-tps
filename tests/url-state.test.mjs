@@ -5,7 +5,7 @@ import "../public/url-state.js";
 const { TpsUrlState } = globalThis;
 
 const emptyBase = {
-  view: "operacional",
+  view: "inicio",
   years: [],
   months: [],
   start: null,
@@ -17,15 +17,21 @@ const emptyBase = {
   supplier: ""
 };
 
-test("inicializacao sem parametros volta para a visao padrao limpa", () => {
+test("inicializacao sem parametros volta para a visao padrao inicio limpa", () => {
   assert.deepEqual(TpsUrlState.parse(""), emptyBase);
   assert.equal(TpsUrlState.serialize(TpsUrlState.parse("")), "");
+  assert.deepEqual(TpsUrlState.parse("?aba=inicio"), emptyBase);
+  assert.equal(TpsUrlState.serialize({ view: "operacional" }), "?aba=operacional");
 });
 
 test("preserva compatibilidade com links antigos de Indicadores e Descarga", () => {
   const parsed = TpsUrlState.parse("?aba=ocupacao&ano=2026,2025,2026&mes=4,1");
   assert.deepEqual(parsed, { ...emptyBase, view: "ocupacao", years: [2025, 2026], months: [1, 4] });
   assert.equal(TpsUrlState.serialize(parsed), "?aba=ocupacao&ano=2025,2026&mes=1,4");
+
+  const legacyIndicators = TpsUrlState.parse("?ano=2026&mes=4");
+  assert.deepEqual(legacyIndicators, { ...emptyBase, view: "operacional", years: [2026], months: [4] });
+  assert.equal(TpsUrlState.serialize(legacyIndicators), "?aba=operacional&ano=2026&mes=4");
 
   const discharge = TpsUrlState.parse("?aba=descarga&de=2026-04-01&ate=2026-04-07");
   assert.deepEqual(discharge, { ...emptyBase, view: "descarga", start: "2026-04-01", end: "2026-04-07" });

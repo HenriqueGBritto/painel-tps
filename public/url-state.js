@@ -1,9 +1,9 @@
 /* Visão do painel na URL (?aba=…&ano=…&mes=…&de=…&ate=…), para links compartilháveis.
    Funções puras, testadas em tests/url-state.test.mjs. Expõe window.TpsUrlState. */
 (function (root) {
-  const VIEWS = ["operacional", "ocupacao", "descarga", "pesagem", "lineup", "mares", "producao",
+  const VIEWS = ["inicio", "operacional", "ocupacao", "descarga", "pesagem", "lineup", "mares", "producao",
     "equipe", "equipe-servico", "equipe-calendario", "equipe-pessoas", "equipe-ferias", "equipe-treinamentos", "equipe-importacao", "acessos", "compras"];
-  const DEFAULT_VIEW = "operacional";
+  const DEFAULT_VIEW = "inicio";
   const DEFAULT_LINEUP_DAYS = 10;
   const isDate = value => /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(value || "");
   const list = (value, check) => [...new Set(String(value || "").split(",").map(Number).filter(check))].sort((a, b) => a - b);
@@ -15,13 +15,18 @@
   /** Lê a query string. Valores inválidos são ignorados, nunca quebram o painel. */
   function parse(search) {
     const params = new URLSearchParams(search || "");
-    const view = VIEWS.includes(params.get("aba")) ? params.get("aba") : DEFAULT_VIEW;
+    const years = list(params.get("ano"), y => Number.isInteger(y) && y >= 2000 && y <= 2100);
+    const months = list(params.get("mes"), m => Number.isInteger(m) && m >= 1 && m <= 12);
+    const rawAba = params.get("aba");
+    const view = VIEWS.includes(rawAba)
+      ? rawAba
+      : (!params.has("aba") && (years.length > 0 || months.length > 0) ? "operacional" : DEFAULT_VIEW);
     const rawDays = Number(params.get("dias"));
     const lineupDate = isDate(params.get("de")) ? params.get("de") : isDate(params.get("inicio")) ? params.get("inicio") : null;
     const result = {
       view,
-      years: list(params.get("ano"), y => Number.isInteger(y) && y >= 2000 && y <= 2100),
-      months: list(params.get("mes"), m => Number.isInteger(m) && m >= 1 && m <= 12),
+      years,
+      months,
       start: null,
       end: null,
       vessel: view === "producao" ? textParam(params.get("navio")) : "",
