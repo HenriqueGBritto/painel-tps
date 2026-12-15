@@ -1,6 +1,16 @@
 {
-  "version": "v2.1.0",
+  "version": "v2.2.0",
   "releases": [
+    {
+      "version": "v2.2.0",
+      "date": "2026-12-15",
+      "title": "Visão Executiva, Links Compartilháveis e Busca Rápida",
+      "notes": [
+        "Resumo “Agora no Terminal” no topo do painel reunindo navios em operação (% concluído, ETA e próxima preamar), ritmo da descarga do mês vs. meta e assistente de serviço no turno atual, com navegação direta por clique e modo retrátil no celular.",
+        "Links compartilháveis na URL estendidos para filtros de Produção (navio), Lineup (data e janela de dias), Compras (ano, mês, categoria e fornecedor) e Indicadores, usando history.replaceState sem poluir o histórico.",
+        "Busca Global Rápida (botão no cabeçalho e atalho Ctrl+K / Cmd+K) com navegação por teclado e resultados agrupados por Navios (Produção e Lineup), RMS/Fornecedores (Compras) e Colaboradores (Equipe)."
+      ]
+    },
     {
       "version": "v2.1.0",
       "date": "2026-12-15",

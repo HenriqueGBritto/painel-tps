@@ -408,20 +408,44 @@
     box.addEventListener("submit", event => event.preventDefault());
   }
 
+  function getShiftSummary() {
+    const shift = T.currentShift();
+    const rotation = T.rotation(shift.date);
+    if (!state.data) return { loaded: false, shift, rotation, teamCode: rotation ? (shift.kind === "D" ? rotation.day : rotation.night) : null, assistants: [] };
+    const roster = T.roster(shift.date, state.data.people, state.data.absences, { kind: shift.kind, roleOrder: state.data.roleOrder });
+    const teamCode = rotation ? (shift.kind === "D" ? rotation.day : rotation.night) : null;
+    const shiftGroup = roster.groups.find(group => group.group === teamCode) || roster.groups.find(group => /^[A-D]$/.test(group.group)) || roster.groups[0];
+    const assistants = (shiftGroup?.present || []).filter(person => /assist/i.test(person.role || ""));
+    return { loaded: true, shift, rotation, teamCode, groupLabel: shiftGroup?.label || "", assistants, presentCount: shiftGroup?.present?.length || 0 };
+  }
+
+  function openPerson(id) {
+    if (!state.data?.byId?.has(id)) return false;
+    start();
+    state.selectedPerson = id;
+    if (state.view === "pessoas") render();
+    return true;
+  }
+
   /** Abre uma das subabas (ou fecha, com null). */
   async function show(view) {
     state.view = view && VIEWS[view] ? view : null;
     if (!state.view) return;
     start();
     render();
-    try { await load(); render(); }
+    try { await load(); render(); window.refreshExecutiveSummary?.(); }
     catch (error) { announce(error.message, true); render(); }
   }
 
   window.teamPanel = {
     show,
+    load,
+    isLoaded: () => Boolean(state.data),
     VIEWS: Object.keys(VIEWS),
     getMeta: () => state.data ? { origin: state.data.origin, generatedAt: state.data.generatedAt, changeLog: state.data.changeLog, files: state.data.files } : null,
-    reload: () => load({ force: true }).then(render)
+    getPeople: () => state.data?.people || [],
+    getShiftSummary,
+    openPerson,
+    reload: () => load({ force: true }).then(() => { render(); window.refreshExecutiveSummary?.(); })
   };
 })();

@@ -16,10 +16,10 @@
   const pct = value => value === null || value === undefined || !Number.isFinite(value) ? "—" : `${one.format(value * 100)}%`;
   const date = day => day ? `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}` : "—";
   const today = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
-  const state = { data: null, vessels: null, vesselsError: "", loading: null, filter: { year: null, months: new Set(), type: "", buyer: "", status: "", supplier: "", search: "" }, metric: "value", allSuppliers: false, ready: false };
+  const state = { data: null, vessels: null, vesselsError: "", loading: null, defaultYear: null, filter: { year: null, months: new Set(), type: "", buyer: "", status: "", supplier: "", search: "" }, metric: "value", allSuppliers: false, ready: false };
 
   async function load(force = false) {
-    if (state.data && !force) return;
+    if (state.data && !force) return state.data;
     if (state.loading) return state.loading;
     $("purchasesStatus").textContent = "Lendo o Controle de RMS…";
     state.loading = fetch("/api/compras").then(async response => {
@@ -27,6 +27,7 @@
       if (!response.ok) throw new Error(body.error || "Não foi possível ler o Controle de RMS.");
       state.data = { ...body, records: P.prepare(body.records || []) };
       setupFilters();
+      window.onPurchasesReady?.();
       $("purchasesStatus").textContent = "";
       const link = body.files?.[0]?.url;
       $("purchasesSheet").hidden = !link;
@@ -34,6 +35,7 @@
       render();
       window.renderDataSeal?.();
       loadVessels();
+      return state.data;
     }).catch(error => { $("purchasesStatus").textContent = error.message; }).finally(() => { state.loading = null; });
     return state.loading;
   }
@@ -55,15 +57,21 @@
   function setupFilters() {
     const records = state.data.records;
     const years = [...new Set(records.map(r => P.monthOf(r)?.year).filter(Boolean))].sort((a, b) => b - a);
-    if (!years.includes(state.filter.year)) state.filter.year = years[0] || null;
+    state.defaultYear = years[0] || null;
+    if (state.filter.year !== "" && !years.includes(state.filter.year)) state.filter.year = state.defaultYear;
     const options = (values, all) => `<option value="">${all}</option>${values.map(v => `<option value="${escape(v)}">${escape(v)}</option>`).join("")}`;
     const distinct = key => [...new Set(records.map(key).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
     $("purchasesYear").innerHTML = `<option value="">Todos</option>${years.map(y => `<option value="${y}">${y}</option>`).join("")}`;
     $("purchasesYear").value = state.filter.year || "";
     $("purchasesMonth").innerHTML = `<option value="">Todos</option>${MONTHS_FULL.map((m, i) => `<option value="${i + 1}">${m}</option>`).join("")}`;
+    $("purchasesMonth").value = state.filter.months.size === 1 ? String([...state.filter.months][0]) : "";
     $("purchasesType").innerHTML = options(distinct(r => r.type), "Todos");
+    $("purchasesType").value = state.filter.type || "";
     $("purchasesBuyer").innerHTML = options(distinct(r => r.buyer), "Todos");
+    $("purchasesBuyer").value = state.filter.buyer || "";
     $("purchasesStatusFilter").innerHTML = options(distinct(r => r.status), "Todos");
+    $("purchasesStatusFilter").value = state.filter.status || "";
+    $("purchasesSupplier").value = state.filter.supplier || "";
     $("purchasesSupplierList").innerHTML = distinct(r => r.supplier).map(s => `<option value="${escape(s)}"></option>`).join("");
   }
 
@@ -233,20 +241,36 @@
 
   function setup() {
     const f = state.filter;
-    $("purchasesYear").addEventListener("change", event => { f.year = Number(event.target.value) || null; render(); });
-    $("purchasesMonth").addEventListener("change", event => { f.months = event.target.value ? new Set([Number(event.target.value)]) : new Set(); render(); });
-    $("purchasesType").addEventListener("change", event => { f.type = event.target.value; render(); });
+    const sync = () => window.syncUrl?.({ replace: true });
+    $("purchasesYear").addEventListener("change", event => { f.year = event.target.value ? Number(event.target.value) : ""; render(); sync(); });
+    $("purchasesMonth").addEventListener("change", event => { f.months = event.target.value ? new Set([Number(event.target.value)]) : new Set(); render(); sync(); });
+    $("purchasesType").addEventListener("change", event => { f.type = event.target.value; render(); sync(); });
     $("purchasesBuyer").addEventListener("change", event => { f.buyer = event.target.value; render(); });
     $("purchasesStatusFilter").addEventListener("change", event => { f.status = event.target.value; render(); });
-    $("purchasesSupplier").addEventListener("input", event => { f.supplier = event.target.value; render(); });
+    $("purchasesSupplier").addEventListener("input", event => { f.supplier = event.target.value; render(); sync(); });
     $("purchasesClear").addEventListener("click", () => {
       Object.assign(f, { months: new Set(), type: "", buyer: "", status: "", supplier: "", search: "" });
       ["purchasesMonth", "purchasesType", "purchasesBuyer", "purchasesStatusFilter", "purchasesSupplier", "purchasesSearch"].forEach(id => { $(id).value = ""; });
       render();
+      sync();
     });
     $("purchasesMetric").addEventListener("change", event => { state.metric = event.target.value; renderChart(); });
     $("purchasesSuppliersMore").addEventListener("click", () => { state.allSuppliers = !state.allSuppliers; render(); });
     $("purchasesSearch").addEventListener("input", event => { f.search = event.target.value; renderList(); });
+  }
+
+  function applyFilter({ year, month, category, supplier, search } = {}) {
+    const f = state.filter;
+    if (year !== undefined) f.year = year || state.defaultYear || null;
+    if (month !== undefined) f.months = month ? new Set([Number(month)].filter(Boolean)) : new Set();
+    if (category !== undefined) f.type = category || "";
+    if (supplier !== undefined) f.supplier = supplier || "";
+    if (search !== undefined) f.search = search || "";
+    if (state.data) {
+      setupFilters();
+      if (state.ready) $("purchasesSearch").value = f.search || "";
+      render();
+    }
   }
 
   window.purchasesPanel = {
@@ -256,6 +280,21 @@
       if (!state.ready) { setup(); state.ready = true; }
       load();
     },
+    load: (force = false) => {
+      if (!state.ready) { setup(); state.ready = true; }
+      return load(force);
+    },
+    isLoaded: () => Boolean(state.data),
+    isLoading: () => Boolean(state.loading),
+    getData: () => state.data,
+    getFilter: () => ({
+      year: state.filter.year && state.filter.year !== state.defaultYear ? state.filter.year : null,
+      explicitYear: typeof state.filter.year === "number" ? state.filter.year : null,
+      months: [...state.filter.months],
+      category: state.filter.type || "",
+      supplier: state.filter.supplier || ""
+    }),
+    setFilter: applyFilter,
     /** Depois do botão "Atualizar dados": lê de novo e redesenha. */
     reload: () => load(true),
     getMeta: () => state.data ? { origin: state.data.origin, generatedAt: state.data.generatedAt, files: state.data.files, changeLog: [] } : null
