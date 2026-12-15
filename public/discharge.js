@@ -399,12 +399,12 @@
     renderWeighing();
   }
   let loading = null;
-  function load() {
-    if (state.ready) return Promise.resolve();
+  function load(force = false) {
+    if (state.ready && !force) return Promise.resolve();
     loading ||= (async () => {
       $("dischargeStatus").textContent = "Lendo a planilha de indicadores no Google…";
       window.renderDataSeal?.();
-      const response = await fetch("/api/discharge");
+      const response = await fetch("/api/discharge", force ? { cache: "no-store" } : undefined);
       if (!response.ok) throw new Error("Não foi possível carregar a base de descarga.");
       const data = await response.json();
       initialize(data);
@@ -413,8 +413,17 @@
       state.ready = true;
       window.renderDataSeal?.();
       window.onDischargeReady?.();
+      window.refreshExecutiveSummary?.();
     })().finally(() => { loading = null; });
     return loading;
+  }
+  function getForecastSummary() {
+    if (!state.ready || !state.data) return null;
+    const today = todayISO();
+    const year = Number(today.slice(0, 4)), month = Number(today.slice(5, 7));
+    const plan = (state.data.plans || []).find(item => item.year === year && item.month === month) || {};
+    const forecast = TpsMetrics.monthForecast(state.data.dischargeDays, { year, month, plan: plan.plan, challenge: plan.challenge });
+    return { year, month, monthName: `${months[month - 1].toLowerCase()}/${year}`, forecast };
   }
   function setup() {
     const chart=$("dischargeDailyChart");
@@ -427,7 +436,7 @@
     chart.addEventListener("click",event=>{showDay(event);const item=event.target.closest(".base-day");if(item&&chart.contains(item))selectPoint(Number(item.dataset.index))});
     chart.addEventListener("keydown",event=>{const item=event.target.closest(".base-day");if(!item||!["Enter"," "].includes(event.key))return;event.preventDefault();showDay(event);selectPoint(Number(item.dataset.index))});
     $("dischargeDayOccurrences").addEventListener("click",event=>{if(!event.target.closest("[data-close-day]"))return;state.selectedKey=null;document.querySelectorAll("#dischargeDailyChart .base-day.is-selected").forEach(item=>{item.classList.remove("is-selected");item.setAttribute("aria-pressed","false")});renderDayOccurrences()});
-    const userChange = handler => event => { handler(event); window.syncUrl?.(); };
+    const userChange = handler => event => { handler(event); window.syncUrl?.({ replace: true }); };
     $("dischargeYear").addEventListener("change", userChange(setPeriodFromSelect));
     $("dischargeMonth").addEventListener("change", userChange(setPeriodFromSelect));
     $("dischargeStart").addEventListener("change", userChange(applyDateInputs));
@@ -441,6 +450,7 @@
   window.dischargePanel = { setup, getUpdatedAt: () => state.ready ? state.data?.generatedAt : null,
     getMeta: () => state.data ? { origin: state.data.origin, lastRecordAt: state.data.lastRecordAt, generatedAt: state.data.generatedAt, fallbackReason: state.data.fallbackReason, changeLog: state.data.changeLog, files: state.data.files } : null,
     isLoading: () => !state.ready,
+    getForecastSummary,
     getRange: () => ({ start: $("dischargeStart").value || null, end: $("dischargeEnd").value || null }),
     /* Abre um intervalo vindo da URL; sem intervalo, volta ao padrão (7 dias até a última descarga). */
     setRange: (start, end) => {
@@ -455,5 +465,5 @@
       if (year && [...yearSelect.options].some(option => option.value === String(year))) yearSelect.value = String(year);
       $("weighingMonth").value = month ? String(month) : "";
       renderWeighing();
-    }, load: () => load().catch(error => { $("dischargeStatus").textContent = error.message; $("weighingStatus").textContent = error.message; }) };
+    }, load: (force = false) => load(force).catch(error => { $("dischargeStatus").textContent = error.message; $("weighingStatus").textContent = error.message; }) };
 })();

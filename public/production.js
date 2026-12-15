@@ -495,9 +495,40 @@ async function loadProduction(force = false) {
     status.textContent = `${refreshNote}${count} navios${yearNote} · ${failures ? `${failures} ${failures === 1 ? "erro de leitura" : "erros de leitura"} · ` : ""}Consulta em ${productionTime.format(new Date(productionState.fetchedAt))}. Use “Atualizar produção” para consultar novamente.`;
   } catch {
     status.textContent = "Não foi possível atualizar agora. Os últimos dados consultados permanecem na tela; tente novamente.";
-  } finally { productionState.loading = false; refresh.disabled = false; renderProduction(); }
+  } finally {
+    productionState.loading = false;
+    refresh.disabled = false;
+    renderProduction();
+    window.onProductionReady?.();
+    window.refreshExecutiveSummary?.();
+  }
 }
-document.getElementById("productionCargo").addEventListener("change", event => { productionState.cargo = event.target.value; productionState.hold = null; renderProduction(); });
-document.getElementById("productionVessel").addEventListener("change", event => { productionState.selected = event.target.value; productionState.hold = null; renderProduction(); });
+function selectProductionVessel(vesselOrKey) {
+  const target = String(vesselOrKey || "").trim();
+  if (!target) return false;
+  const normalized = target.toLowerCase();
+  const match = Object.entries(productionState.data).find(([key, item]) =>
+    key === target || key.toLowerCase() === normalized || String(item?.vessel || "").trim().toLowerCase() === normalized
+  );
+  if (!match) return false;
+  productionState.cargo = "all";
+  productionState.selected = match[0];
+  productionState.hold = null;
+  renderProduction();
+  window.syncUrl?.({ replace: true });
+  return true;
+}
+document.getElementById("productionCargo").addEventListener("change", event => { productionState.cargo = event.target.value; productionState.hold = null; renderProduction(); window.syncUrl?.({ replace: true }); });
+document.getElementById("productionVessel").addEventListener("change", event => { productionState.selected = event.target.value; productionState.hold = null; renderProduction(); window.syncUrl?.({ replace: true }); });
 document.getElementById("productionRefresh").addEventListener("click", () => loadProduction(true));
-window.productionPanel = { load: loadProduction };
+window.productionPanel = {
+  load: loadProduction,
+  isLoading: () => productionState.loading,
+  isLoaded: () => Boolean(Object.keys(productionState.data).length),
+  getData: () => productionState.data,
+  getSelected: () => {
+    const item = productionState.data[productionState.selected];
+    return item?.vessel || productionState.selected || "";
+  },
+  setSelected: selectProductionVessel
+};

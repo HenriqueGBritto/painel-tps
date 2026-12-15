@@ -38,7 +38,7 @@ function setupFilters() {
   $("monthFilters").innerHTML = MONTHS_FULL.map((m, i) => `<label class="filter-option"><input type="checkbox" value="${i + 1}" aria-label="${m}"><span>${m}</span></label>`).join("");
   bindFilterGroup("yearFilters", state.years);
   bindFilterGroup("monthFilters", state.months);
-  $("clearFilters").addEventListener("click", () => { state.years.clear(); state.months.clear(); document.querySelectorAll(".filter-option input").forEach(c => c.checked=false); updateFilterSummaries(); render(); syncUrl(); });
+  $("clearFilters").addEventListener("click", () => { state.years.clear(); state.months.clear(); document.querySelectorAll(".filter-option input").forEach(c => c.checked=false); updateFilterSummaries(); render(); syncUrl({ replace: true }); });
   document.addEventListener("click", event => document.querySelectorAll(".multi-select[open]").forEach(d => { if(!d.contains(event.target)) d.removeAttribute("open"); }));
 }
 
@@ -47,7 +47,7 @@ function bindFilterGroup(id, selection) {
     const input = event.target.closest("input"); if (!input) return;
     const value = Number(input.value);
     input.checked ? selection.add(value) : selection.delete(value);
-    updateFilterSummaries(); render(); syncUrl();
+    updateFilterSummaries(); render(); syncUrl({ replace: true });
   });
 }
 
@@ -351,6 +351,7 @@ function activateNavigation(){
   window.accessPanel?.show(state.menu==="acessos");
   window.requisitionsPanel?.show(state.menu==="requisicoes");
   window.purchasesPanel?.show(state.menu==="compras");
+  renderExecutiveSummary();
   renderDataSeal();
   syncUrl();
 }
@@ -459,26 +460,30 @@ function renderGusaDeviations(rows){
 
 function lineupDateInput(date){return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`}
 function lineupShortDate(date){return `${String(date.getDate()).padStart(2,"0")}/${String(date.getMonth()+1).padStart(2,"0")}`}
+function openLineupDetail(display){
+  if(!display?.row)return;
+  const row=display.row;
+  const plannedBerth=Number.isFinite(row.plannedBerthTons)?row.plannedBerthTons:row.plannedTons;
+  const overviewMatches=state.activeRecords.filter(item=>vesselKey(item.vessel)===vesselKey(row.vessel));
+  const gusaMatches=state.gusaActiveRecords.filter(item=>vesselKey(item.vessel)===vesselKey(row.vessel));
+  const overview=overviewMatches.length===1?overviewMatches[0]:null,gusa=gusaMatches.length===1?gusaMatches[0]:null;
+  const forecast=overview||gusa?activeForecast(overview,gusa,row):null;
+  const plannedEnd=parseDate(row.plannedBerthEnd);
+  const now=new Date();
+  const tideReference=forecast?.etaDate&&forecast.etaDate>now?forecast.etaDate:display.active?now:plannedEnd;
+  const tideBasis=forecast?.etaDate&&forecast.etaDate>now?"Término atracado estimado":display.active?"Ainda atracado · agora":"Desatracação prevista na LINEUP";
+  const summary=drawerStat("Berço",escapeHtml(row.berth))+drawerStat("Peso previsto atracado",Number.isFinite(plannedBerth)?`${fmtTwo.format(plannedBerth)} t`:"—");
+  const content=`<div class="operation-detail">${operationDetailRow("Situação",display.active?"Atracado · sem desatracação registrada":"Planejado")}${display.active?operationDetailRow("Atracação real",fmtDateTime.format(display.start)):""}${operationDetailRow("Operação",escapeHtml(row.operation))}${operationDetailRow("Carga",escapeHtml(row.cargo))}${operationDetailRow("Cliente",escapeHtml(row.client))}${operationDetailRow("Peso previsto atracado",Number.isFinite(plannedBerth)?`${fmtTwo.format(plannedBerth)} t`:"Não informado")}${operationDetailRow("Peso previsto ao largo",Number.isFinite(row.plannedOffshoreTons)?`${fmtTwo.format(row.plannedOffshoreTons)} t`:"Não informado")}${operationDetailRow("Atracação prevista",row.plannedBerthStart?fmtDateTime.format(parseDate(row.plannedBerthStart)):"Não informada")}${operationDetailRow("Desatracação prevista",plannedEnd?fmtDateTime.format(plannedEnd):"Não informada")}${forecast?.etaDate?operationDetailRow("Término atracado estimado",fmtDateTime.format(forecast.etaDate)):""}${operationDetailRow("Referência para a maré",tideBasis)}${operationDetailRow("Próxima preamar para desatracação",tideDetail(tideReference))}</div><p class="operation-detail-note">A faixa de navio atracado vai da atracação real até agora enquanto não houver desatracação registrada. A preamar é prevista para a estação Ilha Fiscal; a altura não confirma, sozinha, uma janela segura de navegação.</p>`;
+  showDrawer(row.vessel,summary,content);
+}
 function setupLineup(){
-  $("lineupStart").value=lineupDateInput(new Date());
-  $("lineupStart").addEventListener("change",renderLineup);
-  $("lineupDays").addEventListener("change",renderLineup);
+  if(!$("lineupStart").value)$("lineupStart").value=lineupDateInput(new Date());
+  $("lineupStart").addEventListener("change",()=>{renderLineup();syncUrl({replace:true})});
+  $("lineupDays").addEventListener("change",()=>{renderLineup();syncUrl({replace:true})});
   $("lineupGantt").addEventListener("click",event=>{
     const button=event.target.closest("[data-lineup-id]");if(!button)return;
     const display=state.lineupDisplayRecords.find(item=>item.row.id===button.dataset.lineupId);if(!display)return;
-    const row=display.row;
-    const plannedBerth=Number.isFinite(row.plannedBerthTons)?row.plannedBerthTons:row.plannedTons;
-    const overviewMatches=state.activeRecords.filter(item=>vesselKey(item.vessel)===vesselKey(row.vessel));
-    const gusaMatches=state.gusaActiveRecords.filter(item=>vesselKey(item.vessel)===vesselKey(row.vessel));
-    const overview=overviewMatches.length===1?overviewMatches[0]:null,gusa=gusaMatches.length===1?gusaMatches[0]:null;
-    const forecast=overview||gusa?activeForecast(overview,gusa,row):null;
-    const plannedEnd=parseDate(row.plannedBerthEnd);
-    const now=new Date();
-    const tideReference=forecast?.etaDate&&forecast.etaDate>now?forecast.etaDate:display.active?now:plannedEnd;
-    const tideBasis=forecast?.etaDate&&forecast.etaDate>now?"Término atracado estimado":display.active?"Ainda atracado · agora":"Desatracação prevista na LINEUP";
-    const summary=drawerStat("Berço",escapeHtml(row.berth))+drawerStat("Peso previsto atracado",Number.isFinite(plannedBerth)?`${fmtTwo.format(plannedBerth)} t`:"—");
-    const content=`<div class="operation-detail">${operationDetailRow("Situação",display.active?"Atracado · sem desatracação registrada":"Planejado")}${display.active?operationDetailRow("Atracação real",fmtDateTime.format(display.start)):""}${operationDetailRow("Operação",escapeHtml(row.operation))}${operationDetailRow("Carga",escapeHtml(row.cargo))}${operationDetailRow("Cliente",escapeHtml(row.client))}${operationDetailRow("Peso previsto atracado",Number.isFinite(plannedBerth)?`${fmtTwo.format(plannedBerth)} t`:"Não informado")}${operationDetailRow("Peso previsto ao largo",Number.isFinite(row.plannedOffshoreTons)?`${fmtTwo.format(row.plannedOffshoreTons)} t`:"Não informado")}${operationDetailRow("Atracação prevista",row.plannedBerthStart?fmtDateTime.format(parseDate(row.plannedBerthStart)):"Não informada")}${operationDetailRow("Desatracação prevista",plannedEnd?fmtDateTime.format(plannedEnd):"Não informada")}${forecast?.etaDate?operationDetailRow("Término atracado estimado",fmtDateTime.format(forecast.etaDate)):""}${operationDetailRow("Referência para a maré",tideBasis)}${operationDetailRow("Próxima preamar para desatracação",tideDetail(tideReference))}</div><p class="operation-detail-note">A faixa de navio atracado vai da atracação real até agora enquanto não houver desatracação registrada. A preamar é prevista para a estação Ilha Fiscal; a altura não confirma, sozinha, uma janela segura de navegação.</p>`;
-    showDrawer(row.vessel,summary,content);
+    openLineupDetail(display);
   });
   renderLineup();
 }
@@ -666,16 +671,31 @@ function currentUrlView(){
   const view=currentView();
   if(view==="descarga"){const range=window.dischargePanel?.getRange()||{};return {view,start:range.start,end:range.end}}
   if(view==="pesagem"){const w=window.dischargePanel?.getWeighing()||{};return {view,years:w.year?[w.year]:[],months:w.month?[w.month]:[]}}
+  if(view==="producao"){const vessel=window.productionPanel?.getSelected?.()||"";return {view,vessel}}
+  if(view==="lineup"){
+    const start=$("lineupStart")?.value||null;
+    const today=lineupDateInput(new Date());
+    const days=Number($("lineupDays")?.value)||TpsUrlState.DEFAULT_LINEUP_DAYS||10;
+    return {view,lineupStart:start&&start!==today?start:null,lineupDays:days};
+  }
+  if(view==="compras"){
+    const f=window.purchasesPanel?.getFilter?.()||{};
+    return {view,years:f.year?[f.year]:[],months:f.months||[],category:f.category||"",supplier:f.supplier||""};
+  }
   return {view,years:[...state.years],months:[...state.months]};
 }
-/* Grava a visão atual na URL. Cada mudança feita pela pessoa vira uma entrada do histórico (voltar/avançar). */
-function syncUrl(){
+/* Grava a visão atual na URL. Mudanças de filtro usam replaceState para não poluir o histórico. */
+function syncUrl({replace=false}={}){
   if(urlState.applying||!state.ready)return;
   const view=currentView();
   if((view==="descarga"||view==="pesagem")&&window.dischargePanel?.isLoading?.())return;
+  if(view==="producao"&&window.productionPanel?.isLoading?.())return;
+  if(view==="compras"&&window.purchasesPanel?.isLoading?.())return;
   const query=TpsUrlState.serialize(currentUrlView());
   if(query===location.search)return;
-  history.pushState(null,"",`${location.pathname}${query}${location.hash}`);
+  const next=`${location.pathname}${query}${location.hash}`;
+  if(replace)history.replaceState(null,"",next);
+  else history.pushState(null,"",next);
 }
 window.syncUrl=syncUrl;
 /* Aplica a visão da URL: na abertura da página e ao usar voltar/avançar. */
@@ -699,24 +719,60 @@ function applyUrl(search){
       document.querySelectorAll("#monthFilters input").forEach(input=>input.checked=state.months.has(Number(input.value)));
       updateFilterSummaries();
     }
+    if(target.view==="lineup"){
+      if($("lineupStart")) $("lineupStart").value=target.lineupStart||lineupDateInput(new Date());
+      const daysSelect=$("lineupDays");
+      const targetDays=String(target.lineupDays||TpsUrlState.DEFAULT_LINEUP_DAYS||10);
+      if(daysSelect&&[...daysSelect.options].some(opt=>opt.value===targetDays))daysSelect.value=targetDays;
+    }
     urlState.pending=target;
     allowedView();
     activateNavigation();
     if(target.view==="ocupacao"&&state.dataLoaded)render();
+    if(target.view==="lineup"&&state.dataLoaded)renderLineup();
     window.onDischargeReady();
+    window.onProductionReady();
+    window.onPurchasesReady();
   }finally{urlState.applying=false}
 }
 /* Filtros de Descarga e Pesagem só podem ser aplicados depois que a planilha de indicadores carrega. */
 window.onDischargeReady=()=>{
   const target=urlState.pending;
   if(!window.dischargePanel||window.dischargePanel.isLoading())return;
-  if(!target||!["descarga","pesagem"].includes(target.view)){if(!urlState.applying)syncUrl();return}
+  if(!target||!["descarga","pesagem"].includes(target.view)){if(!urlState.applying)syncUrl({replace:true});return}
   urlState.pending=null;
   const wasApplying=urlState.applying;urlState.applying=true;
   try{
     if(target.view==="descarga")window.dischargePanel.setRange(target.start,target.end);
     if(target.view==="pesagem")window.dischargePanel.setWeighing(target.years[0],target.months[0]);
   }finally{urlState.applying=wasApplying}
+};
+window.onProductionReady=()=>{
+  const target=urlState.pending;
+  if(!window.productionPanel||!window.productionPanel.isLoaded?.()||window.productionPanel.isLoading?.())return;
+  if(!target||target.view!=="producao")return;
+  urlState.pending=null;
+  const wasApplying=urlState.applying;urlState.applying=true;
+  try{
+    if(target.vessel)window.productionPanel.setSelected(target.vessel);
+  }finally{urlState.applying=wasApplying}
+  syncUrl({replace:true});
+};
+window.onPurchasesReady=()=>{
+  const target=urlState.pending;
+  if(!window.purchasesPanel||!window.purchasesPanel.isLoaded?.())return;
+  if(!target||target.view!=="compras")return;
+  urlState.pending=null;
+  const wasApplying=urlState.applying;urlState.applying=true;
+  try{
+    window.purchasesPanel.setFilter({
+      year:target.years[0]||undefined,
+      month:target.months[0]||0,
+      category:target.category||"",
+      supplier:target.supplier||""
+    });
+  }finally{urlState.applying=wasApplying}
+  syncUrl({replace:true});
 };
 window.addEventListener("popstate",()=>applyUrl(location.search));
 
@@ -736,6 +792,7 @@ async function reloadOperationsAndIndicators(){
     if(state.dataLoaded)renderActiveOverview();
   }
   if(state.menu==="lineup"&&state.dataLoaded)renderLineup();
+  renderExecutiveSummary();
   renderDataSeal();
   window.alertsPanel?.check?.();
 }
@@ -877,6 +934,392 @@ async function setupChangelog(){
   }catch{ /* sem changelog: mantém badge oculto */ }
 }
 
+const EXEC_SUMMARY_HIDDEN_VIEWS=new Set(["atividades","acompanhamento","configuracao","requisicoes","acessos","pesagem"]);
+const normalizeSearch=value=>String(value??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+function canShowExecutiveSummary(){
+  if(EXEC_SUMMARY_HIDDEN_VIEWS.has(currentView()))return false;
+  return canView("producao")||canView("lineup")||canView("descarga")||canView("equipe-servico");
+}
+function setupExecutiveSummary(){
+  const box=$("executiveSummary"),toggle=$("execSummaryToggle");
+  if(!box||!toggle)return;
+  let collapsed=window.innerWidth<=640;
+  try{
+    const saved=localStorage.getItem("tps-exec-collapsed");
+    if(saved==="1"||saved==="0")collapsed=saved==="1";
+  }catch{ /* sem armazenamento */ }
+  const apply=next=>{
+    collapsed=next;
+    box.classList.toggle("is-collapsed",collapsed);
+    toggle.setAttribute("aria-expanded",String(!collapsed));
+    toggle.textContent=collapsed?"Expandir":"Recolher";
+    try{localStorage.setItem("tps-exec-collapsed",collapsed?"1":"0")}catch{}
+  };
+  apply(collapsed);
+  toggle.addEventListener("click",()=>apply(!collapsed));
+  $("execSummaryGrid")?.addEventListener("click",async event=>{
+    const card=event.target.closest("[data-exec-nav]");
+    if(!card)return;
+    const target=card.dataset.execNav;
+    const vessel=card.dataset.execVessel||"";
+    if(!canView(target))return;
+    applyUrl(vessel&&target==="producao"?`?aba=producao&navio=${encodeURIComponent(vessel)}`:`?aba=${target}`);
+    syncUrl({replace:false});
+    if(target==="producao"&&vessel&&window.productionPanel){
+      await window.productionPanel.load();
+      window.productionPanel.setSelected(vessel);
+    }
+  });
+}
+function renderExecutiveSummary(){
+  const box=$("executiveSummary"),grid=$("execSummaryGrid"),brief=$("execSummaryBrief");
+  if(!box||!grid)return;
+  const visible=canShowExecutiveSummary();
+  box.hidden=!visible;
+  if(!visible)return;
+  const cards=[];
+  const briefParts=[];
+
+  if(canView("producao")){
+    const prodData=window.productionPanel?.isLoaded?.()?Object.values(window.productionPanel.getData()||{}):[];
+    const activeKeys=new Set((state.activeRecords||[]).map(r=>vesselKey(r.vessel)));
+    const prodActive=prodData.filter(item=>activeKeys.has(vesselKey(item.vessel)));
+    const chosenProd=(prodActive.length?prodActive:prodData).slice().sort((a,b)=>(b.start?.getTime()||0)-(a.start?.getTime()||0))[0]||null;
+    let title="Produção atual",tag="Produção",tagClass="",main="Aguardando leitura",meta="Clique para acompanhar navios em operação",sub="Porões, ritmo e saldo previsto",pct=null,navVessel="";
+    if(chosenProd){
+      navVessel=chosenProd.vessel;
+      main=chosenProd.vessel;
+      pct=chosenProd.planned>0?Math.max(0,chosenProd.produced/chosenProd.planned*100):null;
+      tag=pct!==null?`${fmtOne.format(pct)}% concluído`:"Em acompanhamento";
+      tagClass=pct!==null&&pct>=90?"is-ok":"";
+      const etaText=chosenProd.eta?fmtDateTime.format(chosenProd.eta):"ETA indisponível";
+      const tideRef=chosenProd.eta||(pct!==null&&pct>=100?new Date():null);
+      const tideText=tideRef?tideDetail(tideRef):"Maré após previsão de ETA";
+      meta=`ETA: ${etaText}`;
+      sub=`Preamar: ${tideText}`;
+      briefParts.push(`${chosenProd.vessel}${pct!==null?` (${fmtOne.format(pct)}%)`:""}`);
+    }else if(state.dataLoaded&&state.activeRecords.length){
+      const ov=state.activeRecords[0];
+      const gusa=matchingActiveRecord(ov,state.gusaActiveRecords);
+      const lineup=matchingLineupRecord(ov.vessel);
+      const fc=activeForecast(ov,gusa,lineup);
+      navVessel=ov.vessel;
+      main=ov.vessel;
+      pct=fc.planned>0&&fc.produced!==null?Math.max(0,fc.produced/fc.planned*100):null;
+      tag=pct!==null?`${fmtOne.format(pct)}% concluído`:"Em operação";
+      const etaText=fc.remaining===0?"Previsto atingido":fc.etaDate?fmtDateTime.format(fc.etaDate):"ETA em apuração";
+      const tideRef=fc.etaDate||(fc.remaining===0?new Date():null);
+      const tideText=tideRef?tideDetail(tideRef):"Aguardando previsão";
+      meta=`ETA: ${etaText}`;
+      sub=`Preamar: ${tideText}`;
+      briefParts.push(`${ov.vessel}${pct!==null?` (${fmtOne.format(pct)}%)`:""}`);
+    }else if(state.dataLoaded){
+      main="Sem navio atracado agora";
+      meta="Clique para consultar o histórico na aba Produção";
+      sub="";
+    }
+    cards.push(`<button type="button" class="exec-card" data-exec-nav="producao" data-exec-vessel="${escapeHtml(navVessel)}"><div class="exec-card-top"><span>${title}</span><span class="exec-card-tag ${tagClass}">${escapeHtml(tag)}</span></div><div class="exec-card-main">${escapeHtml(main)}</div>${pct!==null?`<div class="exec-progress"><i style="width:${Math.min(100,pct)}%"></i></div>`:""}<div class="exec-card-meta">${escapeHtml(meta)}</div>${sub?`<div class="exec-card-sub">${escapeHtml(sub)}</div>`:""}</button>`);
+  }
+
+  if(canView("lineup")){
+    const rows=state.dataLoaded?lineupDisplayRows(new Date()):[];
+    const berthed=rows.filter(item=>item.active);
+    const nowMs=Date.now();
+    const upcoming=rows.filter(item=>!item.active&&item.end&&item.end.getTime()>nowMs).sort((a,b)=>(a.start?.getTime()||0)-(b.start?.getTime()||0));
+    const focus=berthed[0]||upcoming[0]||null;
+    let tag="Lineup",main="Lendo programação…",meta="Janelas de berços e tábua de maré",sub="";
+    if(state.dataLoaded){
+      tag=berthed.length?`${berthed.length} ${berthed.length===1?"atracado":"atracados"}`:`${upcoming.length} ${upcoming.length===1?"previsto":"previstos"}`;
+      if(focus){
+        main=focus.row.vessel;
+        const refDate=focus.active?new Date():(parseDate(focus.row.plannedBerthStart)||focus.start);
+        meta=`${escapeHtml(focus.berth)} · ${focus.active?"Atracado agora":`ETA ${refDate?fmtDateTime.format(refDate):"—"}`}`;
+        const tideRef=focus.active?(parseDate(focus.row.plannedBerthEnd)||new Date()):(parseDate(focus.row.plannedBerthEnd)||refDate);
+        sub=`Preamar: ${tideDetail(tideRef)}`;
+      }else{
+        main="Sem janelas no período";
+        meta="Clique para abrir a agenda de berços";
+      }
+    }
+    cards.push(`<button type="button" class="exec-card" data-exec-nav="lineup"><div class="exec-card-top"><span>Lineup & Maré</span><span class="exec-card-tag">${escapeHtml(tag)}</span></div><div class="exec-card-main">${escapeHtml(main)}</div><div class="exec-card-meta">${meta}</div>${sub?`<div class="exec-card-sub">${escapeHtml(sub)}</div>`:""}</button>`);
+  }
+
+  if(canView("descarga")){
+    const summary=window.dischargePanel?.getForecastSummary?.();
+    let tag="Indicadores",tagClass="",main="Descarga do mês",meta="Clique para abrir ritmo vs. meta",sub="Carregamento sob demanda da aba",pct=null;
+    if(summary){
+      const {monthName,forecast}=summary;
+      if(forecast){
+        const goal=forecast.plan||forecast.challenge;
+        pct=goal?Math.max(0,goal.share*100):null;
+        tag=goal?(goal.reached?"Meta atingida":goal.onTrack?"No ritmo":`${fmtInt.format(pct)}% do plano`):monthName;
+        tagClass=goal?(goal.onTrack||goal.reached?"is-ok":"is-warn"):"";
+        main=`${fmtInt.format(forecast.pace)} t/dia`;
+        meta=goal?`Projeção ${fmtInt.format(forecast.projection)} t de ${fmtInt.format(goal.value)} t`:`Realizado ${fmtInt.format(forecast.realized)} t em ${monthName}`;
+        sub=`Até ${forecast.lastDate.slice(8,10)}/${forecast.lastDate.slice(5,7)} · ${forecast.remaining} ${forecast.remaining===1?"dia restante":"dias restantes"}`;
+        briefParts.push(`Descarga ${fmtInt.format(forecast.pace)} t/dia`);
+      }else{
+        tag=monthName;
+        main="Sem descarga no mês";
+        meta="Ainda sem registros finalizados neste mês";
+        sub="Clique para ver o histórico completo";
+      }
+    }
+    cards.push(`<button type="button" class="exec-card" data-exec-nav="descarga"><div class="exec-card-top"><span>Indicadores · Descarga</span><span class="exec-card-tag ${tagClass}">${escapeHtml(tag)}</span></div><div class="exec-card-main">${escapeHtml(main)}</div>${pct!==null?`<div class="exec-progress"><i style="width:${Math.min(100,pct)}%"></i></div>`:""}<div class="exec-card-meta">${escapeHtml(meta)}</div>${sub?`<div class="exec-card-sub">${escapeHtml(sub)}</div>`:""}</button>`);
+  }
+
+  if(canView("equipe-servico")){
+    const shiftInfo=window.teamPanel?.getShiftSummary?.()||(()=>{
+      const T=window.TpsTeam;
+      if(!T)return null;
+      const shift=T.currentShift();
+      const rotation=T.rotation(shift.date);
+      return {loaded:false,shift,rotation,teamCode:rotation?(shift.kind==="D"?rotation.day:rotation.night):null,assistants:[]};
+    })();
+    let tag="Turno atual",main="Equipe de serviço",meta="Clique para ver a escala do dia",sub="";
+    if(shiftInfo){
+      const shiftLabel=shiftInfo.shift.kind==="D"?"Diurno · 07h–19h":"Noturno · 19h–07h";
+      tag=shiftInfo.teamCode?`Equipe ${shiftInfo.teamCode}`:shiftLabel;
+      if(shiftInfo.loaded){
+        const names=shiftInfo.assistants.map(p=>p.name);
+        main=names.length?names.join(", "):`Equipe ${shiftInfo.teamCode||"—"}`;
+        meta=names.length?`Assistente${names.length>1?"s":""} no ${shiftLabel.toLowerCase()}`:`${shiftInfo.presentCount} presentes · clique para ver detalhes`;
+        sub=shiftInfo.rotation?`${shiftInfo.rotation.dayOfBlock}º dia do plantão · ${shiftLabel}`:shiftLabel;
+        if(names.length)briefParts.push(`Assist.: ${names[0]}${names.length>1?` +${names.length-1}`:""}`);
+      }else{
+        main=shiftInfo.teamCode?`Plantão Equipe ${shiftInfo.teamCode}`:shiftLabel;
+        meta=`${shiftLabel} · clique para carregar assistentes`;
+        sub=shiftInfo.rotation?`${shiftInfo.rotation.dayOfBlock}º dia da escala 2x2`:"";
+      }
+    }
+    cards.push(`<button type="button" class="exec-card" data-exec-nav="equipe-servico"><div class="exec-card-top"><span>Equipe · Turno</span><span class="exec-card-tag">${escapeHtml(tag)}</span></div><div class="exec-card-main">${escapeHtml(main)}</div><div class="exec-card-meta">${escapeHtml(meta)}</div>${sub?`<div class="exec-card-sub">${escapeHtml(sub)}</div>`:""}</button>`);
+  }
+
+  grid.innerHTML=cards.join("");
+  if(brief)brief.textContent=briefParts.join(" · ");
+}
+window.refreshExecutiveSummary=renderExecutiveSummary;
+
+function setupGlobalSearch(){
+  const modal=$("globalSearchModal"),button=$("globalSearchButton"),input=$("globalSearchInput"),resultsBox=$("globalSearchResults"),statusBox=$("globalSearchStatus"),closeBtn=$("globalSearchClose");
+  if(!modal||!button||!input||!resultsBox)return;
+  let activeIndex=-1,flatItems=[],lastFocus=null,prefetchStarted=false;
+
+  const isTypingTarget=target=>{
+    if(!target)return false;
+    const tag=target.tagName;
+    return tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT"||target.isContentEditable;
+  };
+
+  const buildGroups=query=>{
+    const q=normalizeSearch(query);
+    const groups=[];
+
+    const vesselSeen=new Set();
+    const vesselItems=[];
+    if(canView("producao")&&window.productionPanel?.isLoaded?.()){
+      const prod=window.productionPanel.getData()||{};
+      Object.entries(prod).sort((a,b)=>(b[1].start?.getTime()||0)-(a[1].start?.getTime()||0)).forEach(([key,item])=>{
+        const name=item.vessel||key;
+        const hay=normalizeSearch(`${name} ${item.cargo||""}`);
+        if(!q||hay.includes(q)){
+          vesselSeen.add(`prod:${vesselKey(name)}`);
+          vesselItems.push({kind:"producao",key,title:name,subtitle:`${item.cargo||"Carga"} · ${fmtOne.format(item.produced||0)} t produzidas`,badge:"Produção"});
+        }
+      });
+    }
+    if(canView("lineup")&&state.dataLoaded){
+      const rows=lineupDisplayRows(new Date());
+      rows.forEach(display=>{
+        const row=display.row;
+        const hay=normalizeSearch(`${row.vessel} ${row.cargo||""} ${row.berth||""} ${row.client||""}`);
+        if(!q||hay.includes(q)){
+          const dedup=`lineup:${row.id}`;
+          if(!vesselSeen.has(dedup)){
+            vesselSeen.add(dedup);
+            vesselItems.push({kind:"lineup",display,title:row.vessel,subtitle:`${row.berth||"Berço"} · ${display.active?"Atracado agora":(row.plannedBerthStart?`ETA ${fmtDate.format(parseDate(row.plannedBerthStart))}`:"Planejado")}`,badge:"Lineup"});
+          }
+        }
+      });
+    }
+    if(vesselItems.length)groups.push({label:"Navios (Produção e Lineup)",items:vesselItems.slice(0,q?8:4)});
+
+    if(canView("compras")&&window.purchasesPanel?.isLoaded?.()){
+      const records=window.purchasesPanel.getData()?.records||[];
+      const purchaseItems=[];
+      const suppliers=new Map();
+      records.forEach(r=>{
+        if(r.supplier){
+          const prev=suppliers.get(r.supplier)||{supplier:r.supplier,count:0,value:0};
+          prev.count++;prev.value+=r.amount||0;
+          suppliers.set(r.supplier,prev);
+        }
+      });
+      [...suppliers.values()].sort((a,b)=>b.value-a.value).filter(s=>!q||normalizeSearch(s.supplier).includes(q)).slice(0,q?4:2).forEach(s=>{
+        purchaseItems.push({kind:"compras-supplier",supplier:s.supplier,title:s.supplier,subtitle:`${s.count} ${s.count===1?"RMS":"RMS"} no histórico`,badge:"Fornecedor"});
+      });
+      if(q){
+        records.filter(r=>normalizeSearch(`${r.rms||""} ${r.product||""} ${r.supplier||""}`).includes(q)).slice(0,5).forEach(r=>{
+          purchaseItems.push({kind:"compras-rms",rms:r.rms||r.product,title:`RMS ${r.rms||"—"} · ${r.product||"Item"}`,subtitle:`${r.supplier||"Sem fornecedor"} · ${r.status||""}`,badge:"RMS"});
+        });
+      }
+      if(purchaseItems.length)groups.push({label:"RMS / Fornecedores (Compras)",items:purchaseItems});
+    }
+
+    if(canView("equipe")&&window.teamPanel?.isLoaded?.()){
+      const people=window.teamPanel.getPeople()||[];
+      const matches=people.filter(p=>!q||normalizeSearch(`${p.name} ${p.id} ${p.role||""} ${p.team||""}`).includes(q)).slice(0,q?7:3);
+      if(matches.length){
+        groups.push({
+          label:"Colaboradores (Equipe)",
+          items:matches.map(p=>({kind:"equipe-person",id:p.id,title:p.name,subtitle:`${p.role||"Sem função"} · Equipe ${p.team||"—"} · Mat. ${p.id}`,badge:"Equipe"}))
+        });
+      }
+    }
+    return groups;
+  };
+
+  const updateActiveItem=()=>{
+    resultsBox.querySelectorAll("[data-search-index]").forEach(node=>{
+      const current=Number(node.dataset.searchIndex)===activeIndex;
+      node.classList.toggle("is-active",current);
+      node.setAttribute("aria-selected",String(current));
+      if(current)node.scrollIntoView({block:"nearest"});
+    });
+  };
+
+  const renderResults=()=>{
+    const loadingList=[];
+    if(canView("producao")&&!window.productionPanel?.isLoaded?.())loadingList.push("Produção");
+    if(canView("compras")&&!window.purchasesPanel?.isLoaded?.())loadingList.push("Compras");
+    if(canView("equipe")&&!window.teamPanel?.isLoaded?.())loadingList.push("Equipe");
+    if(statusBox){
+      statusBox.textContent=loadingList.length?`Carregando em segundo plano: ${loadingList.join(", ")}…`:"";
+    }
+    const groups=buildGroups(input.value);
+    flatItems=[];
+    if(!groups.length){
+      activeIndex=-1;
+      resultsBox.innerHTML=`<div class="search-empty">${input.value.trim()?"Nenhum resultado encontrado em Navios, Compras ou Equipe.":"Digite para buscar navios (Produção e Lineup), RMS, fornecedores ou colaboradores."}</div>`;
+      return;
+    }
+    resultsBox.innerHTML=groups.map(group=>{
+      const rows=group.items.map(item=>{
+        const idx=flatItems.length;
+        flatItems.push(item);
+        return `<button type="button" class="search-item" role="option" data-search-index="${idx}" aria-selected="false"><span class="search-item-main"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.subtitle)}</small></span><span class="search-item-badge">${escapeHtml(item.badge)}</span></button>`;
+      }).join("");
+      return `<div><p class="search-group-title">${escapeHtml(group.label)}</p>${rows}</div>`;
+    }).join("");
+    activeIndex=0;
+    updateActiveItem();
+  };
+
+  const warmSearchData=()=>{
+    if(prefetchStarted)return;
+    prefetchStarted=true;
+    const tasks=[];
+    if(canView("producao")&&window.productionPanel&&!window.productionPanel.isLoaded?.())tasks.push(window.productionPanel.load());
+    if(canView("compras")&&window.purchasesPanel&&!window.purchasesPanel.isLoaded?.())tasks.push(window.purchasesPanel.load());
+    if(canView("equipe")&&window.teamPanel&&!window.teamPanel.isLoaded?.())tasks.push(window.teamPanel.load());
+    tasks.forEach(promise=>Promise.resolve(promise).catch(()=>null).finally(()=>{if(!modal.hidden)renderResults()}));
+  };
+
+  const setOpen=open=>{
+    modal.hidden=!open;
+    document.body.style.overflow=open?"hidden":"";
+    if(open){
+      lastFocus=document.activeElement;
+      warmSearchData();
+      renderResults();
+      input.focus();
+      input.select();
+    }else if(lastFocus&&typeof lastFocus.focus==="function"){
+      lastFocus.focus({preventScroll:true});
+    }
+  };
+
+  const selectResult=async item=>{
+    if(!item)return;
+    setOpen(false);
+    if(item.kind==="producao"){
+      if(!canView("producao"))return;
+      state.menu="producao";
+      activateNavigation();
+      await window.productionPanel?.load?.();
+      window.productionPanel?.setSelected?.(item.key);
+      syncUrl({replace:true});
+    }else if(item.kind==="lineup"){
+      if(!canView("lineup"))return;
+      state.menu="lineup";state.lineupView="planejamento";
+      activateNavigation();
+      openLineupDetail(item.display);
+      syncUrl({replace:true});
+    }else if(item.kind==="compras-supplier"){
+      if(!canView("compras"))return;
+      state.menu="compras";
+      activateNavigation();
+      await window.purchasesPanel?.load?.();
+      window.purchasesPanel?.setFilter?.({supplier:item.supplier,search:""});
+      syncUrl({replace:true});
+    }else if(item.kind==="compras-rms"){
+      if(!canView("compras"))return;
+      state.menu="compras";
+      activateNavigation();
+      await window.purchasesPanel?.load?.();
+      window.purchasesPanel?.setFilter?.({search:item.rms});
+      syncUrl({replace:true});
+      $("purchasesSearch")?.focus({preventScroll:true});
+    }else if(item.kind==="equipe-person"){
+      if(!canView("equipe-pessoas"))return;
+      state.menu="equipe";state.teamView="pessoas";
+      activateNavigation();
+      await window.teamPanel?.load?.();
+      window.teamPanel?.openPerson?.(item.id);
+      syncUrl({replace:true});
+    }
+  };
+
+  button.addEventListener("click",()=>setOpen(true));
+  closeBtn?.addEventListener("click",()=>setOpen(false));
+  modal.addEventListener("click",event=>{if(event.target===modal)setOpen(false)});
+  input.addEventListener("input",renderResults);
+  resultsBox.addEventListener("click",event=>{
+    const itemNode=event.target.closest("[data-search-index]");
+    if(!itemNode)return;
+    selectResult(flatItems[Number(itemNode.dataset.searchIndex)]);
+  });
+  input.addEventListener("keydown",event=>{
+    if(event.key==="ArrowDown"){
+      if(!flatItems.length)return;
+      event.preventDefault();
+      activeIndex=(activeIndex+1)%flatItems.length;
+      updateActiveItem();
+    }else if(event.key==="ArrowUp"){
+      if(!flatItems.length)return;
+      event.preventDefault();
+      activeIndex=(activeIndex-1+flatItems.length)%flatItems.length;
+      updateActiveItem();
+    }else if(event.key==="Enter"&&activeIndex>=0&&flatItems[activeIndex]){
+      event.preventDefault();
+      selectResult(flatItems[activeIndex]);
+    }else if(event.key==="Escape"){
+      event.preventDefault();
+      setOpen(false);
+    }
+  });
+  document.addEventListener("keydown",event=>{
+    if((event.ctrlKey||event.metaKey)&&!event.altKey&&event.key.toLowerCase()==="k"){
+      if(isTypingTarget(event.target)&&modal.hidden)return;
+      event.preventDefault();
+      setOpen(modal.hidden);
+    }else if(event.key==="Escape"&&!modal.hidden){
+      event.preventDefault();
+      setOpen(false);
+    }
+  });
+}
+
 /* Abertura: espera o login (auth.js) e mostra só as telas liberadas para a pessoa.
    A planilha de navios é lida em paralelo: Descarga, Produção, Atividades, Equipe e Acessos abrem sem esperar por ela. */
 async function init(){
@@ -884,6 +1327,7 @@ async function init(){
   const {can}=await window.TpsAuth.ready;
   state.access=can;applyAccess();
   if(!TpsUrlState.VIEWS.some(canView)){showNoAccess();return}
+  setupExecutiveSummary();setupGlobalSearch();
   const operations=can.operations?fetch("/api/data").then(response=>{if(!response.ok)throw new Error("Não foi possível carregar a base operacional.");return response.json()}):null;
   if(can.discharge)window.dischargePanel?.setup();
   urlState.applying=true;setupNavigation();
@@ -911,14 +1355,15 @@ function loadOperations(payload){
   setupFilters();setupLineup();setupCardDetails();setupActiveOperationDetails();
   state.dataLoaded=true;
   if(["operacional","ocupacao","lineup","mares"].includes(currentView()))applyUrl(location.search);
+  renderExecutiveSummary();
   renderDataSeal();
-  setInterval(()=>{renderActiveOverview();refreshActiveOperationDetail();renderLineup()},60000);
+  setInterval(()=>{renderActiveOverview();refreshActiveOperationDetail();renderLineup();renderExecutiveSummary()},60000);
   registerWebMCP();
 }
 /** Pessoa logada sem nenhuma tela liberada. */
 function showNoAccess(){
   document.querySelectorAll(".subnav,.tab-panel").forEach(node=>{node.hidden=true;node.classList.remove("active")});
-  $("dataSealWrap").hidden=true;$("refreshData").hidden=true;$("exportMenu").hidden=true;
+  $("dataSealWrap").hidden=true;$("refreshData").hidden=true;$("exportMenu").hidden=true;$("executiveSummary").hidden=true;$("globalSearchButton").hidden=true;
   const name=window.TpsAuth.user?.name||"";
   document.querySelector("main").insertAdjacentHTML("beforeend",`<section class="no-access"><p class="eyebrow">ACESSO</p><h2>Olá${name?`, ${escapeHtml(name)}`:""}.</h2><p>Seu login está ativo, mas ainda não tem nenhuma tela liberada. Peça ao administrador do painel para liberar as telas que você precisa usar.</p><p>Depois que ele liberar, recarregue a página.</p><div class="no-access-actions"><button type="button" class="act-button is-primary" onclick="location.reload()">Recarregar</button><button type="button" class="act-button" data-logout>Sair</button></div></section>`);
 }

@@ -1,33 +1,84 @@
+import test from "node:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import "../public/url-state.js";
 
-const U = globalThis.TpsUrlState;
+const { TpsUrlState } = globalThis;
 
-test("URL: visão padrão fica sem parâmetros", () => {
-  assert.equal(U.serialize({ view: "operacional", years: [], months: [] }), "");
-  assert.deepEqual(U.parse(""), { view: "operacional", years: [], months: [], start: null, end: null });
+const emptyBase = {
+  view: "operacional",
+  years: [],
+  months: [],
+  start: null,
+  end: null,
+  vessel: "",
+  lineupStart: null,
+  lineupDays: null,
+  category: "",
+  supplier: ""
+};
+
+test("inicializacao sem parametros volta para a visao padrao limpa", () => {
+  assert.deepEqual(TpsUrlState.parse(""), emptyBase);
+  assert.equal(TpsUrlState.serialize(TpsUrlState.parse("")), "");
 });
 
-test("URL: aba, anos e meses vão e voltam iguais", () => {
-  const view = { view: "ocupacao", years: [2026, 2025], months: [9, 3] };
-  const query = U.serialize(view);
-  assert.equal(query, "?aba=ocupacao&ano=2025,2026&mes=3,9");
-  assert.deepEqual(U.parse(query), { view: "ocupacao", years: [2025, 2026], months: [3, 9], start: null, end: null });
+test("preserva compatibilidade com links antigos de Indicadores e Descarga", () => {
+  const parsed = TpsUrlState.parse("?aba=ocupacao&ano=2026,2025,2026&mes=4,1");
+  assert.deepEqual(parsed, { ...emptyBase, view: "ocupacao", years: [2025, 2026], months: [1, 4] });
+  assert.equal(TpsUrlState.serialize(parsed), "?aba=ocupacao&ano=2025,2026&mes=1,4");
+
+  const discharge = TpsUrlState.parse("?aba=descarga&de=2026-04-01&ate=2026-04-07");
+  assert.deepEqual(discharge, { ...emptyBase, view: "descarga", start: "2026-04-01", end: "2026-04-07" });
+  assert.equal(TpsUrlState.serialize(discharge), "?aba=descarga&de=2026-04-01&ate=2026-04-07");
 });
 
-test("URL: descarga guarda o intervalo de datas; ano e mês não entram", () => {
-  const query = U.serialize({ view: "descarga", years: [2026], months: [10], start: "2026-10-06", end: "2026-10-12" });
-  assert.equal(query, "?aba=descarga&de=2026-10-06&ate=2026-10-12");
-  assert.deepEqual(U.parse(query), { view: "descarga", years: [], months: [], start: "2026-10-06", end: "2026-10-12" });
+test("suporta filtro de navio selecionado na aba Producao", () => {
+  const parsed = TpsUrlState.parse("?aba=producao&navio=MV%20Exemplo%20I");
+  assert.deepEqual(parsed, { ...emptyBase, view: "producao", vessel: "MV Exemplo I" });
+  assert.equal(TpsUrlState.serialize(parsed), "?aba=producao&navio=MV+Exemplo+I");
+  assert.equal(TpsUrlState.serialize({ view: "producao", vessel: "" }), "?aba=producao");
+  assert.equal(TpsUrlState.parse("?aba=operacional&navio=MV%20Exemplo").vessel, "");
 });
 
-test("URL: lineup, marés e produção só levam a aba", () => {
-  for (const view of ["lineup", "mares", "producao"]) assert.equal(U.serialize({ view, years: [2026], start: "2026-01-01", end: "2026-01-02" }), `?aba=${view}`);
+test("suporta data e janela de dias no Lineup omitindo padrao de 10 dias", () => {
+  const parsed = TpsUrlState.parse("?aba=lineup&de=2026-12-20&dias=15");
+  assert.deepEqual(parsed, { ...emptyBase, view: "lineup", lineupStart: "2026-12-20", lineupDays: 15 });
+  assert.equal(TpsUrlState.serialize(parsed), "?aba=lineup&de=2026-12-20&dias=15");
+
+  const alias = TpsUrlState.parse("?aba=lineup&inicio=2026-12-21&dias=10");
+  assert.deepEqual(alias, { ...emptyBase, view: "lineup", lineupStart: "2026-12-21", lineupDays: 10 });
+  assert.equal(TpsUrlState.serialize(alias), "?aba=lineup&de=2026-12-21");
+  assert.equal(TpsUrlState.serialize({ view: "lineup", lineupStart: null, lineupDays: 10 }), "?aba=lineup");
 });
 
-test("URL: valores inválidos são ignorados sem quebrar", () => {
-  assert.deepEqual(U.parse("?aba=xyz&ano=abc,2026,1800&mes=0,13,5,5&de=2026-13-01&ate=2026-10-12"),
-    { view: "operacional", years: [2026], months: [5], start: null, end: null });
-  assert.deepEqual(U.parse("?aba=descarga&de=2026-10-12&ate=2026-10-01").start, null, "início depois do fim");
+test("suporta filtros de ano, mes, categoria e fornecedor em Compras", () => {
+  const parsed = TpsUrlState.parse("?aba=compras&ano=2025&mes=3&categoria=Manuten%C3%A7%C3%A3o&fornecedor=MSE");
+  assert.deepEqual(parsed, {
+    ...emptyBase,
+    view: "compras",
+    years: [2025],
+    months: [3],
+    category: "Manutenção",
+    supplier: "MSE"
+  });
+  assert.equal(
+    TpsUrlState.serialize(parsed),
+    "?aba=compras&ano=2025&mes=3&categoria=Manuten%C3%A7%C3%A3o&fornecedor=MSE"
+  );
+  assert.equal(TpsUrlState.serialize({ view: "compras", years: [], months: [], category: "", supplier: "" }), "?aba=compras");
+});
+
+test("ignora valores invalidos e filtros fora da respectiva aba", () => {
+  assert.deepEqual(
+    TpsUrlState.parse("?aba=invalida&ano=abc,1999,2026&mes=0,13,5&de=2026-04-10&ate=2026-04-01&navio=X&categoria=Y&fornecedor=Z"),
+    { ...emptyBase, years: [2026], months: [5] }
+  );
+  assert.deepEqual(
+    TpsUrlState.parse("?aba=lineup&de=data-ruim&dias=999"),
+    { ...emptyBase, view: "lineup", lineupStart: null, lineupDays: null }
+  );
+  assert.equal(
+    TpsUrlState.serialize({ view: "equipe", years: [2026], months: [4], vessel: "MV", category: "A", supplier: "B", lineupStart: "2026-12-20", lineupDays: 20 }),
+    "?aba=equipe"
+  );
 });
