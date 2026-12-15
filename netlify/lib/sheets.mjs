@@ -8,6 +8,7 @@ import { readColumns } from "./fast-xlsx.mjs";
 import { parsePurchasesWorkbook } from "./purchases.mjs";
 import { readWorkbookViaApi } from "./sheets-api.mjs";
 import { serviceAccount } from "./google-auth.mjs";
+import { loadProductionDataset } from "./production.mjs";
 
 const MAX_BYTES = 40 * 1024 * 1024;
 const CACHE_MS = 2 * 60 * 1000;
@@ -196,6 +197,13 @@ const cache = new Map();
 
 /** Lê e interpreta a planilha, com cache curto na memória da função. */
 export async function loadSheet(kind, { fetcher = fetch, now = Date.now, force = false, timeout } = {}) {
+  if (kind === "production") {
+    const cached = cache.get(kind);
+    if (!force && cached && now() - cached.at < CACHE_MS) return cached.data;
+    const data = await loadProductionDataset({ fetcher, downloadWorkbook, now });
+    cache.set(kind, { id: "production", at: now(), data });
+    return data;
+  }
   const id = sourceId(kind);
   if (!id) throw new Error(`Link da planilha não configurado (${SHEETS[kind].env}).`);
   const extraId = kind === "operations" ? lineupId() : null;

@@ -735,9 +735,11 @@
   }
 
   /** Excel do período filtrado: uma aba com os turnos (passagem e totais) e outra com cada atividade. */
-  function exportHistory() {
+  async function exportHistory() {
     const rows = state.historyRows;
-    if (!rows.length || !window.XLSX) return;
+    if (!rows.length) return;
+    await window.ensureXlsxLoaded?.();
+    if (!window.XLSX) return;
     const when = value => value ? dmhm(value) : "";
     const shifts = rows.map(shift => {
       const count = status => shift.tasks.filter(task => task.status === status).length;

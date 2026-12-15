@@ -447,46 +447,52 @@ const crewPanel = `<section class="production-panel production-crew-panel"><div 
   }
   target.querySelectorAll("[data-hold]").forEach(button => button.addEventListener("click", () => { const number = Number(button.dataset.hold); productionState.hold = productionState.hold === number ? null : number; renderProduction(); }));
 }
+function hydrateProductionVessel(item) {
+  if (!item || typeof item !== "object") return item;
+  const toDate = value => value ? new Date(value) : null;
+  const hydrateShift = entry => ({ ...entry, from: toDate(entry.from), end: toDate(entry.end) });
+  return {
+    ...item,
+    start: toDate(item.start),
+    asOfEnd: toDate(item.asOfEnd),
+    eta: toDate(item.eta),
+    lastShift: item.lastShift ? hydrateShift(item.lastShift) : null,
+    shifts: (item.shifts || []).map(hydrateShift),
+    periods: (item.periods || []).map(hydrateShift),
+    stops: (item.stops || []).map(stop => ({ ...stop, startAt: toDate(stop.startAt), endAt: toDate(stop.endAt) }))
+  };
+}
 async function loadProduction(force = false) {
   if (productionState.loading || (!force && Date.now() - productionState.lastFetch < 30000)) return;
   productionState.loading = true;
   const status = document.getElementById("productionStatus"), refresh = document.getElementById("productionRefresh");
-  refresh.disabled = true; status.textContent = "Consultando as planilhas de produção…";
+  refresh.disabled = true; status.textContent = force ? "Atualizando as planilhas de produção…" : "Consultando as planilhas de produção…";
   try {
-    const results = await Promise.all(Object.entries(productionWorkbooks).map(async ([sourceKind, id]) => {
-      const response = await fetch(`/api/production-workbook?source=${sourceKind}`, { cache: "no-store" });
-      if (!response.ok) throw new Error(`Não foi possível consultar a planilha de ${sourceKind === "potassio" ? "potássio" : "outras cargas"}.`);
-      const workbook = XLSX.read(await response.arrayBuffer(), { type: "array" });
-      const data = {}, urls = {}, errors = {};
-      for (const sheetName of workbook.SheetNames) {
-        const rows = parseProductionCsv(XLSX.utils.sheet_to_csv(workbook.Sheets[sheetName], { raw: false }));
-        const start = productionStart(rows, Math.min(rows.length, 12));
-        if (!isSupportedProductionStart(start)) continue;
-        const key = `${sourceKind}:${sheetName}`;
-        try {
-          const vessel = rows[2]?.[0]?.trim() || sheetName.trim();
-          data[key] = { ...parseProductionSheet(rows, vessel), sourceKind, sheetName };
-          const gid = workbook.Sheets[sheetName]?.["!id"];
-          urls[key] = `https://docs.google.com/spreadsheets/d/${id}/edit${gid === undefined ? "" : `?gid=${gid}`}`;
-        } catch (error) { errors[key] = `${sheetName}: ${error.message}`; }
+    let refreshNote = "";
+    if (force) {
+      const refreshResponse = await fetch("/api/refresh?base=producao", { method: "POST", headers: { "Content-Type": "application/json" } });
+      const refreshResult = await refreshResponse.json().catch(() => ({}));
+      if (refreshResult.status === "recent") {
+        const minutes = Math.max(1, Math.ceil((refreshResult.retryInMs || 0) / 60000));
+        refreshNote = `Os dados foram lidos há menos de 5 minutos (tente de novo em ${minutes} ${minutes === 1 ? "minuto" : "minutos"}). `;
+      } else if (refreshResult.status === "running") {
+        refreshNote = "Outra atualização já está em andamento. ";
       }
-      return { sourceKind, data, urls, errors };
-    }).map(promise => promise.catch(error => ({ error }))));
-    const nextData = { ...productionState.data }, nextUrls = { ...productionState.sourceUrls }, nextErrors = {};
-    for (let index = 0; index < results.length; index++) {
-      const sourceKind = Object.keys(productionWorkbooks)[index], result = results[index];
-      if (result.error) { nextErrors[sourceKind] = result.error.message; continue; }
-      for (const key of Object.keys(nextData)) if (key.startsWith(`${sourceKind}:`)) { delete nextData[key]; delete nextUrls[key]; }
-      Object.assign(nextData, result.data); Object.assign(nextUrls, result.urls); Object.assign(nextErrors, result.errors);
     }
-    productionState.data = nextData; productionState.sourceUrls = nextUrls; productionState.errors = nextErrors;
-    productionState.fetchedAt = new Date().toISOString();
+    const response = await fetch("/api/producao", { cache: "no-store" });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "Não foi possível consultar a produção agora.");
+    const nextData = Object.fromEntries(Object.entries(payload.data || {}).map(([key, item]) => [key, hydrateProductionVessel(item)]));
+    productionState.data = nextData;
+    productionState.sourceUrls = payload.sourceUrls || {};
+    productionState.errors = payload.errors || {};
+    productionState.fetchedAt = payload.generatedAt || new Date().toISOString();
     productionState.lastFetch = Date.now();
-    const failures = Object.keys(nextErrors).length;
+    const failures = Object.keys(productionState.errors).length;
     const count = Object.keys(nextData).length;
     const years = [...new Set(Object.values(nextData).map(item => productionDateParts(item.start)?.year).filter(Boolean))].sort((a, b) => a - b);
     const yearNote = years.length === 1 ? ` de ${years[0]}` : years.length > 1 ? ` (${years[0]}–${years.at(-1)})` : "";
-    status.textContent = `${count} navios${yearNote} · ${failures ? `${failures} ${failures === 1 ? "erro de leitura" : "erros de leitura"} · ` : ""}Consulta em ${productionTime.format(new Date(productionState.fetchedAt))}. Use “Atualizar produção” para consultar novamente.`;
+    status.textContent = `${refreshNote}${count} navios${yearNote} · ${failures ? `${failures} ${failures === 1 ? "erro de leitura" : "erros de leitura"} · ` : ""}Consulta em ${productionTime.format(new Date(productionState.fetchedAt))}. Use “Atualizar produção” para consultar novamente.`;
   } catch {
     status.textContent = "Não foi possível atualizar agora. Os últimos dados consultados permanecem na tela; tente novamente.";
   } finally { productionState.loading = false; refresh.disabled = false; renderProduction(); }

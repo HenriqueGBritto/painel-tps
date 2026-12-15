@@ -10,11 +10,11 @@ import { withChangeLog } from "./changes.mjs";
 /* Sempre uma leitura nova do Drive (sem o cache curto em memória de sheets.mjs). */
 const freshSheet = kind => loadSheet(kind, { force: true });
 
-export const KINDS = ["operations", "discharge", "team", "purchases"];
+export const KINDS = ["operations", "discharge", "team", "purchases", "production"];
 /** Bases relidas a cada 6 horas e pelo botão nas abas de indicadores; a equipe tem a própria rotina (1 vez por dia). */
 export const FREQUENT_KINDS = ["operations", "discharge"];
-/** Relidas em toda rodada agendada: as do botão mais o Controle de RMS (Compras tem o botão na própria aba). */
-export const SCHEDULED_KINDS = [...FREQUENT_KINDS, "purchases"];
+/** Relidas em toda rodada agendada: as do botão mais o Controle de RMS e Produção. */
+export const SCHEDULED_KINDS = [...FREQUENT_KINDS, "purchases", "production"];
 /** Cliques no botão dentro deste intervalo devolvem a cópia existente. */
 export const MIN_REFRESH_MS = 5 * 60 * 1000;
 /** Se a rotina agendada falhar por muito tempo, o próprio acesso relê a planilha. */

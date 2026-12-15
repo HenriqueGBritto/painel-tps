@@ -435,6 +435,7 @@
     box.hidden = false;
     box.innerHTML = '<p class="base-status">Lendo o SOF…</p>';
     try {
+      await window.ensureXlsxLoaded?.();
       const buffer = await file.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: "array", cellDates: false, cellFormula: false, cellHTML: false, cellText: false });
       const parsed = S.parseSofWorkbook(XLSX, workbook, file.name);
@@ -696,7 +697,7 @@
     button.disabled = true;
     $("sofStatus").textContent = "Montando o Excel da Base SOF…";
     try {
-      const response = await fetch("/api/sof/exportar");
+      const [response] = await Promise.all([fetch("/api/sof/exportar"), window.ensureXlsxLoaded?.()]);
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || "Não foi possível exportar a Base SOF.");
       const origin = v => v.source === "sof" ? "SOF enviado" : "Histórico";

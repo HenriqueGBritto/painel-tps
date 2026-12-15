@@ -1,0 +1,27 @@
+{
+  "version": "v2.1.0",
+  "releases": [
+    {
+      "version": "v2.1.0",
+      "date": "2026-12-15",
+      "title": "Performance, Cache da Produção e Controle de Versão",
+      "notes": [
+        "Carregamento sob demanda da biblioteca Excel (~930 KB), deixando a abertura no celular e nas abas Indicadores, Lineup, Equipe e Requisições muito mais rápida.",
+        "Processamento e cache da aba Produção no servidor (Netlify Blobs + Google Sheets API), evitando baixar planilhas completas no navegador.",
+        "Atualização de Indicadores e Lineup pelo botão Atualizar dados sem recarregar a página inteira.",
+        "Controle de Versão no cabeçalho com histórico completo de notas de atualização."
+      ]
+    },
+    {
+      "version": "v2.0.0",
+      "date": "2026-12-14",
+      "title": "Preparação para a virada de 2027",
+      "notes": [
+        "Aba Produção preparada para múltiplos anos e virada de dezembro para janeiro nos períodos, paradas e agrupamento diário.",
+        "Detecção dinâmica das abas anuais (2024, 2025, 2026, 2027…) e BASE_GUSA_* na planilha de navios.",
+        "Tábua de Maré multi-ano com suporte automático a novos arquivos anuais e fallback seguro.",
+        "Remoção de filtros e padrões fixos de 2026 na Equipe, Ferro Gusa e WebMCP."
+      ]
+    }
+  ]
+}
