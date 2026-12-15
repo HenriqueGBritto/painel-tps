@@ -411,12 +411,27 @@
   function getShiftSummary() {
     const shift = T.currentShift();
     const rotation = T.rotation(shift.date);
-    if (!state.data) return { loaded: false, shift, rotation, teamCode: rotation ? (shift.kind === "D" ? rotation.day : rotation.night) : null, assistants: [] };
+    const defaultHours = shift.kind === "D" ? "07h–19h" : "19h–07h";
+    if (!state.data) return { loaded: false, shift, rotation, teamCode: rotation ? (shift.kind === "D" ? rotation.day : rotation.night) : null, hours: defaultHours, assistants: [], presentCount: 0, absentCount: 0, coveredCount: 0, uncoveredCount: 0 };
     const roster = T.roster(shift.date, state.data.people, state.data.absences, { kind: shift.kind, roleOrder: state.data.roleOrder });
     const teamCode = rotation ? (shift.kind === "D" ? rotation.day : rotation.night) : null;
     const shiftGroup = roster.groups.find(group => group.group === teamCode) || roster.groups.find(group => /^[A-D]$/.test(group.group)) || roster.groups[0];
     const assistants = (shiftGroup?.present || []).filter(person => /assist/i.test(person.role || ""));
-    return { loaded: true, shift, rotation, teamCode, groupLabel: shiftGroup?.label || "", assistants, presentCount: shiftGroup?.present?.length || 0 };
+    const absent = shiftGroup?.absent || [];
+    const coveredCount = absent.filter(item => item.absence?.coverStatus === "com cobertura").length;
+    return {
+      loaded: true,
+      shift,
+      rotation,
+      teamCode,
+      groupLabel: shiftGroup?.label || "",
+      hours: shiftGroup?.hours || defaultHours,
+      assistants,
+      presentCount: shiftGroup?.present?.length || 0,
+      absentCount: absent.length,
+      coveredCount,
+      uncoveredCount: absent.length - coveredCount
+    };
   }
 
   function openPerson(id) {

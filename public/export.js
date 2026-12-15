@@ -1,7 +1,7 @@
 (() => {
   const menu = document.getElementById('exportMenu');
   const status = document.getElementById('exportStatus');
-  const names = { geral: 'Indicadores', descarga: 'Descarga', pesagem: 'Pesagem', lineup: 'Lineup', mares: 'Tábua de maré', producao: 'Produção', equipe: 'Equipe' };
+  const names = { inicio: 'Agora no Terminal', geral: 'Indicadores', descarga: 'Descarga', pesagem: 'Pesagem', lineup: 'Lineup', mares: 'Tábua de maré', producao: 'Produção', equipe: 'Equipe' };
   let busy = false;
   let statusTimer;
 
@@ -24,6 +24,7 @@
   }
 
   function selectedContext(section) {
+    if (section.id === 'inicio') return 'Visão consolidada da operação em andamento';
     if (section.id === 'geral') {
       return `${document.getElementById('yearSummary').textContent} · ${document.getElementById('monthSummary').textContent}`;
     }
