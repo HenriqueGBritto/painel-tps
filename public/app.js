@@ -10,6 +10,23 @@ const fmtDateTime = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2
 
 const $ = (id) => document.getElementById(id);
 const parseDate = (value) => value ? new Date(value) : null;
+let xlsxLoadPromise = null;
+window.ensureXlsxLoaded = function ensureXlsxLoaded() {
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  if (xlsxLoadPromise) return xlsxLoadPromise;
+  xlsxLoadPromise = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "/xlsx.full.min.js";
+    script.async = true;
+    script.onload = () => window.XLSX ? resolve(window.XLSX) : reject(new Error("Biblioteca Excel indisponível."));
+    script.onerror = () => {
+      xlsxLoadPromise = null;
+      reject(new Error("Não foi possível carregar o leitor/exportador de Excel. Verifique sua conexão."));
+    };
+    document.head.appendChild(script);
+  });
+  return xlsxLoadPromise;
+};
 
 function selected(records = state.records) {
   return records.filter(r => (!state.years.size || state.years.has(r.year)) && (!state.months.size || state.months.has(r.month)));
@@ -703,8 +720,25 @@ window.onDischargeReady=()=>{
 };
 window.addEventListener("popstate",()=>applyUrl(location.search));
 
-/* Botão "Atualizar dados": pede ao servidor uma nova leitura das duas planilhas.
-   Depois de atualizar, recarrega a página na mesma visão (a URL guarda aba e filtros). */
+/* Botão "Atualizar dados": pede ao servidor uma nova leitura das planilhas
+   e atualiza a visão ativa sem recarregar a página. */
+async function reloadOperationsAndIndicators(){
+  const jobs=[];
+  if(state.access.operations){
+    jobs.push(fetch("/api/data",{cache:"no-store"}).then(r=>{if(!r.ok)throw new Error("Falha ao ler navios.");return r.json()}).then(loadOperations));
+  }
+  if(state.access.discharge&&window.dischargePanel?.load){
+    jobs.push(window.dischargePanel.load(true));
+  }
+  await Promise.allSettled(jobs);
+  if(state.menu==="indicadores"&&["operacional","ocupacao"].includes(state.indicator)){
+    window.sofPanel?.show?.(state.indicator);
+    if(state.dataLoaded)renderActiveOverview();
+  }
+  if(state.menu==="lineup"&&state.dataLoaded)renderLineup();
+  renderDataSeal();
+  window.alertsPanel?.check?.();
+}
 function setupRefresh(){
   const button=$("refreshData"),label=button.querySelector("span"),toast=$("exportStatus");
   let timer;
@@ -720,11 +754,11 @@ function setupRefresh(){
       const response=await fetch(own?`/api/refresh?base=${own.base}`:"/api/refresh",{method:"POST",headers:{"Content-Type":"application/json"}});
       const result=await response.json().catch(()=>({}));
       if(result.status==="refreshed"&&team){await own.panel?.reload();renderDataSeal();announce(own.done,5000)}
-      else if(result.status==="refreshed"){announce("Dados atualizados. Recarregando o painel…");setTimeout(()=>location.reload(),600);return}
+      else if(result.status==="refreshed"){await reloadOperationsAndIndicators();announce("Dados atualizados.",5000)}
       else if(result.status==="partial"&&team)announce(Object.values(result.results||{})[0]?.error||`Não foi possível ler ${own.name} agora.`,7000);
       else if(result.status==="recent"){const minutes=Math.max(1,Math.ceil((result.retryInMs||0)/60000));announce(`Os dados foram lidos há menos de 5 minutos. Tente de novo em ${minutes} ${minutes===1?"minuto":"minutos"}.`,7000)}
-      else if(result.status==="running")announce("Outra atualização já está em andamento. Aguarde alguns segundos e recarregue a página.",7000);
-      else if(result.status==="partial"){const failed=Object.entries(result.results||{}).filter(([,r])=>!r.ok).map(([kind])=>kind==="operations"?"navios":"indicadores");announce(`Não foi possível ler a planilha de ${failed.join(" e ")}. A outra foi atualizada; recarregando…`,7000);setTimeout(()=>location.reload(),2500);return}
+      else if(result.status==="running")announce("Outra atualização já está em andamento. Aguarde alguns segundos e tente novamente.",7000);
+      else if(result.status==="partial"){const failed=Object.entries(result.results||{}).filter(([,r])=>!r.ok).map(([kind])=>kind==="operations"?"navios":"indicadores");await reloadOperationsAndIndicators();announce(`Não foi possível ler a planilha de ${failed.join(" e ")}. A outra foi atualizada.`,7000)}
       else announce(result.error||"Não foi possível atualizar agora. Tente novamente em alguns minutos.",7000);
     }catch{announce("Sem conexão com o servidor. Tente novamente.",7000)}
     button.disabled=false;button.classList.remove("is-busy");label.textContent="Atualizar dados";
@@ -814,9 +848,39 @@ window.getExportDataNote=sectionId=>{
   return meta?TpsMetrics.freshness(meta,new Date()).text:"";
 };
 
+async function setupChangelog(){
+  const badge=$("versionBadge"),modal=$("changelogModal"),body=$("changelogBody"),close=$("changelogClose");
+  if(!badge||!modal||!body)return;
+  const setOpen=open=>{
+    modal.hidden=!open;
+    document.body.style.overflow=open?"hidden":"";
+    if(open)close?.focus();
+  };
+  close?.addEventListener("click",()=>{setOpen(false);badge.focus()});
+  modal.addEventListener("click",event=>{if(event.target===modal){setOpen(false);badge.focus()}});
+  document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!modal.hidden){setOpen(false);badge.focus()}});
+  try{
+    const response=await fetch("/changelog.json",{cache:"no-store"});
+    if(!response.ok)return;
+    const payload=await response.json();
+    const releases=Array.isArray(payload?.releases)?payload.releases:[];
+    const current=payload?.version||releases[0]?.version;
+    if(!current)return;
+    badge.textContent=current;
+    badge.hidden=false;
+    body.innerHTML=releases.map((release,index)=>`<article class="changelog-entry${index===0?" is-latest":""}">
+      <div class="changelog-entry-head"><strong>${escapeHtml(release.version)}</strong><span>${escapeHtml(release.date||"")}</span></div>
+      ${release.title?`<h3>${escapeHtml(release.title)}</h3>`:""}
+      <ul>${(release.notes||[]).map(note=>`<li>${escapeHtml(note)}</li>`).join("")}</ul>
+    </article>`).join("")||'<p class="empty">Nenhuma nota registrada.</p>';
+    badge.addEventListener("click",()=>setOpen(true));
+  }catch{ /* sem changelog: mantém badge oculto */ }
+}
+
 /* Abertura: espera o login (auth.js) e mostra só as telas liberadas para a pessoa.
    A planilha de navios é lida em paralelo: Descarga, Produção, Atividades, Equipe e Acessos abrem sem esperar por ela. */
 async function init(){
+  setupChangelog();
   const {can}=await window.TpsAuth.ready;
   state.access=can;applyAccess();
   if(!TpsUrlState.VIEWS.some(canView)){showNoAccess();return}

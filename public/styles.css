@@ -4245,3 +4245,101 @@ body {
   transform: translateX(calc(100% + var(--hold-gap)/2 - 14px));
   width: min(100px,100%);
 }
+
+.version-badge {
+  border: 1px solid #d5d5d5;
+  background: #fff;
+  color: #555;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.version-badge:hover {
+  border-color: #2f2f2f;
+  color: #2f2f2f;
+  background: #f7f7f7;
+}
+.changelog-modal[hidden] { display: none; }
+.changelog-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(20, 20, 20, .48);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.changelog-card {
+  background: #fff;
+  border-radius: 14px;
+  width: min(620px, 100%);
+  max-height: min(82vh, 720px);
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, .24);
+  overflow: hidden;
+}
+.changelog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid #eaeaea;
+}
+.changelog-head h2 { margin: 2px 0 0; font-size: 20px; }
+.changelog-body {
+  padding: 16px 20px 22px;
+  overflow-y: auto;
+  display: grid;
+  gap: 16px;
+}
+.changelog-entry {
+  border: 1px solid #e6e6e6;
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: #fafafa;
+}
+.changelog-entry.is-latest {
+  border-color: rgba(218, 32, 44, .35);
+  background: #fff;
+}
+.changelog-entry-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.changelog-entry-head strong {
+  font-size: 14px;
+  color: #da202c;
+}
+.changelog-entry-head span {
+  font-size: 12px;
+  color: #636363;
+}
+.changelog-entry h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  color: #2f2f2f;
+}
+.changelog-entry ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  color: #444;
+  line-height: 1.45;
+}
+@media (max-width: 640px) {
+  .version-badge { padding: 4px 8px; font-size: 11px; }
+  .changelog-card { max-height: 88vh; }
+  .changelog-head, .changelog-body { padding-left: 15px; padding-right: 15px; }
+}
