@@ -1,7 +1,7 @@
 const MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 const MONTHS_FULL = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 
-const state = { records: [], activeRecords: [], years: new Set(), months: new Set(), chartPoints: [], gusaRecords: [], gusaActiveRecords: [], gusaYear: null, lineupRecords: [], lineupDisplayRecords: [], tideDays: null, tidePeaks: [], tideYears: [], tideAttemptedYears: new Set(), menu: "indicadores", indicator: "operacional", lineupView: "planejamento", activityView: "turno", teamView: "resumo", gusaMonths: new Set(), activeDrawer: null, dataUpdatedAt: null, ready: false, dataLoaded: false, access: {} };
+const state = { records: [], activeRecords: [], years: new Set(), months: new Set(), chartPoints: [], gusaRecords: [], gusaActiveRecords: [], gusaYear: null, lineupRecords: [], lineupDisplayRecords: [], tideDays: null, tidePeaks: [], tideYears: [], tideAttemptedYears: new Set(), menu: "indicadores", indicator: "operacional", lineupView: "planejamento", teamView: "resumo", gusaMonths: new Set(), activeDrawer: null, dataUpdatedAt: null, ready: false, dataLoaded: false, access: {} };
 const fmtInt = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
 const fmtOne = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const fmtTwo = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -327,16 +327,14 @@ function closeDrawer(){state.activeDrawer=null;$("vesselDrawer").classList.remov
 
 function activateNavigation(){
   const indicatorMenu=state.menu==="indicadores";
-  $("indicatorNav").hidden=!indicatorMenu;$("lineupNav").hidden=state.menu!=="lineup";$("activityNav").hidden=state.menu!=="atividades";$("teamNav").hidden=state.menu!=="equipe";
+  $("indicatorNav").hidden=!indicatorMenu;$("lineupNav").hidden=state.menu!=="lineup";$("teamNav").hidden=state.menu!=="equipe";
   document.querySelectorAll(".side-link").forEach(button=>{const active=button.dataset.menu===state.menu;button.classList.toggle("active",active);active?button.setAttribute("aria-current","page"):button.removeAttribute("aria-current")});
   // Grupo do menu (Operação, RH) que contém a tela aberta: título destacado (os grupos começam fechados).
   document.querySelectorAll(".side-group").forEach(group=>group.classList.toggle("has-active",Boolean(group.querySelector(".side-link.active"))));
   document.querySelectorAll("[data-indicator]").forEach(button=>{const active=button.dataset.indicator===state.indicator;button.classList.toggle("active",active);active?button.setAttribute("aria-current","page"):button.removeAttribute("aria-current")});
   document.querySelectorAll("[data-lineup]").forEach(button=>{const active=button.dataset.lineup===state.lineupView;button.classList.toggle("active",active);active?button.setAttribute("aria-current","page"):button.removeAttribute("aria-current")});
-  document.querySelectorAll("[data-activity]").forEach(button=>{const active=button.dataset.activity===state.activityView;button.classList.toggle("active",active);active?button.setAttribute("aria-current","page"):button.removeAttribute("aria-current")});
   document.querySelectorAll("[data-team]").forEach(button=>{const active=button.dataset.team===state.teamView;button.classList.toggle("active",active);active?button.setAttribute("aria-current","page"):button.removeAttribute("aria-current")});
-  const activityPanels={turno:"atividades",acompanhamento:"acompanhamento",configuracao:"configuracao"};
-  const visible=indicatorMenu?(["descarga","pesagem"].includes(state.indicator)?state.indicator:"sof"):state.menu==="acessos"?"acessos":state.menu==="requisicoes"?"requisicoes":state.menu==="compras"?"compras":state.menu==="producao"?"producao":state.menu==="atividades"?activityPanels[state.activityView]:state.menu==="equipe"?"equipe":(state.lineupView==="mares"?"mares":"lineup");
+  const visible=indicatorMenu?(["descarga","pesagem"].includes(state.indicator)?state.indicator:"sof"):state.menu==="acessos"?"acessos":state.menu==="compras"?"compras":state.menu==="producao"?"producao":state.menu==="equipe"?"equipe":(state.lineupView==="mares"?"mares":"lineup");
   document.querySelectorAll(".tab-panel").forEach(panel=>panel.classList.toggle("active",panel.id===visible));
   document.body.dataset.indicator=state.indicator;
   $("generalTitle").querySelector("h2").textContent=state.indicator==="ocupacao"?"Ocupação de berço":"Operacional";
@@ -346,10 +344,8 @@ function activateNavigation(){
   if(visible==="mares")renderTides();
   if(visible==="producao")window.productionPanel?.load();
   if(visible==="descarga"||visible==="pesagem")window.dischargePanel?.load();
-  window.activitiesPanel?.show(state.menu==="atividades"?state.activityView:null);
   window.teamPanel?.show(state.menu==="equipe"?state.teamView:null);
   window.accessPanel?.show(state.menu==="acessos");
-  window.requisitionsPanel?.show(state.menu==="requisicoes");
   window.purchasesPanel?.show(state.menu==="compras");
   renderExecutiveSummary();
   renderDataSeal();
@@ -373,7 +369,6 @@ function setupNavigation(){
   document.querySelector(".side-nav").addEventListener("click",event=>{const toggle=event.target.closest(".side-group-toggle");if(toggle){setSideGroupOpen(toggle.closest(".side-group"),toggle.getAttribute("aria-expanded")!=="true");return}const button=event.target.closest("[data-menu]");if(!button)return;state.menu=button.dataset.menu;activateNavigation();closeMenu();menuButton.focus({preventScroll:true})});
   $("indicatorNav").addEventListener("click",event=>{const button=event.target.closest("[data-indicator]");if(!button)return;state.indicator=button.dataset.indicator;activateNavigation()});
   $("lineupNav").addEventListener("click",event=>{const button=event.target.closest("[data-lineup]");if(!button)return;state.lineupView=button.dataset.lineup;activateNavigation()});
-  $("activityNav").addEventListener("click",event=>{const button=event.target.closest("[data-activity]");if(!button)return;state.activityView=button.dataset.activity;activateNavigation()});
   $("teamNav").addEventListener("click",event=>{const button=event.target.closest("[data-team]");if(!button)return;state.teamView=button.dataset.team;activateNavigation()});
   menuButton.addEventListener("mouseenter",()=>{if(!hoverEnabled.matches)return;clearTimeout(closeTimer);hovered=true;syncMenu()});
   menuButton.addEventListener("mouseleave",()=>{if(!hoverEnabled.matches)return;closeTimer=setTimeout(()=>{if(!sidebar.matches(":hover")){hovered=false;syncMenu()}},350)});
@@ -659,10 +654,8 @@ function registerWebMCP(){
 const urlState={applying:false,pending:null};
 function currentView(){
   if(state.menu==="acessos")return "acessos";
-  if(state.menu==="requisicoes")return "requisicoes";
   if(state.menu==="compras")return "compras";
   if(state.menu==="producao")return "producao";
-  if(state.menu==="atividades")return state.activityView==="turno"?"atividades":state.activityView;
   if(state.menu==="equipe")return state.teamView==="resumo"?"equipe":`equipe-${state.teamView}`;
   if(state.menu==="lineup")return state.lineupView==="mares"?"mares":"lineup";
   return state.indicator;
@@ -700,14 +693,15 @@ function syncUrl({replace=false}={}){
 window.syncUrl=syncUrl;
 /* Aplica a visão da URL: na abertura da página e ao usar voltar/avançar. */
 function applyUrl(search){
+  const params=new URLSearchParams(search||"");
+  const rawAba=params.get("aba");
+  const fellBack=Boolean(rawAba&&!TpsUrlState.VIEWS.includes(rawAba));
   const target=TpsUrlState.parse(search);
   urlState.applying=true;
   try{
     if(target.view==="acessos")state.menu="acessos";
-    else if(target.view==="requisicoes")state.menu="requisicoes";
     else if(target.view==="compras")state.menu="compras";
     else if(target.view==="producao")state.menu="producao";
-    else if(["atividades","acompanhamento","configuracao"].includes(target.view)){state.menu="atividades";state.activityView=target.view==="atividades"?"turno":target.view}
     else if(target.view==="equipe"||target.view.startsWith("equipe-")){state.menu="equipe";state.teamView=target.view==="equipe"?"resumo":target.view.slice(7)}
     else if(target.view==="lineup"||target.view==="mares"){state.menu="lineup";state.lineupView=target.view==="mares"?"mares":"planejamento"}
     else{state.menu="indicadores";state.indicator=target.view}
@@ -734,6 +728,7 @@ function applyUrl(search){
     window.onProductionReady();
     window.onPurchasesReady();
   }finally{urlState.applying=false}
+  if(fellBack||currentView()!==target.view)syncUrl({replace:true});
 }
 /* Filtros de Descarga e Pesagem só podem ser aplicados depois que a planilha de indicadores carrega. */
 window.onDischargeReady=()=>{
@@ -867,8 +862,8 @@ function renderDataSeal(){
   const seal=$("updatedAt");if(!seal)return;
   const dischargeView=state.menu==="indicadores"&&["descarga","pesagem"].includes(state.indicator);
   const wrap=$("dataSealWrap");
-  $("refreshData").hidden=state.menu==="acessos"||state.menu==="requisicoes"||(state.menu!=="equipe"&&state.menu!=="compras"&&!state.access.refresh);
-  if(state.menu==="producao"||state.menu==="atividades"||state.menu==="acessos"||state.menu==="requisicoes"){wrap.hidden=true;$("changesPanel").hidden=true;seal.setAttribute("aria-expanded","false");return}
+  $("refreshData").hidden=state.menu==="acessos"||(state.menu!=="equipe"&&state.menu!=="compras"&&!state.access.refresh);
+  if(state.menu==="producao"||state.menu==="acessos"){wrap.hidden=true;$("changesPanel").hidden=true;seal.setAttribute("aria-expanded","false");return}
   wrap.hidden=false;
   renderChanges();
   if(state.menu==="compras"){
@@ -934,7 +929,14 @@ async function setupChangelog(){
   }catch{ /* sem changelog: mantém badge oculto */ }
 }
 
-const EXEC_SUMMARY_HIDDEN_VIEWS=new Set(["atividades","acompanhamento","configuracao","requisicoes","acessos","pesagem"]);
+function registerServiceWorker(){
+  if(!("serviceWorker" in navigator))return;
+  const isLocal=["localhost","127.0.0.1"].includes(location.hostname);
+  if(location.protocol!=="https:"&&!isLocal)return;
+  navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"}).catch(()=>{ /* SW opcional */ });
+}
+
+const EXEC_SUMMARY_HIDDEN_VIEWS=new Set(["acessos","pesagem"]);
 const normalizeSearch=value=>String(value??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
 function canShowExecutiveSummary(){
   if(EXEC_SUMMARY_HIDDEN_VIEWS.has(currentView()))return false;
@@ -1321,9 +1323,10 @@ function setupGlobalSearch(){
 }
 
 /* Abertura: espera o login (auth.js) e mostra só as telas liberadas para a pessoa.
-   A planilha de navios é lida em paralelo: Descarga, Produção, Atividades, Equipe e Acessos abrem sem esperar por ela. */
+   A planilha de navios é lida em paralelo: Descarga, Produção, Equipe e Acessos abrem sem esperar por ela. */
 async function init(){
   setupChangelog();
+  registerServiceWorker();
   const {can}=await window.TpsAuth.ready;
   state.access=can;applyAccess();
   if(!TpsUrlState.VIEWS.some(canView)){showNoAccess();return}
@@ -1333,7 +1336,6 @@ async function init(){
   urlState.applying=true;setupNavigation();
   if(can.lineup)await setupTides();
   setupRefresh();setupChanges();
-  if(can.atividades)window.activitiesPanel?.start();
   if(operations)$("lineupGantt").innerHTML='<div class="empty">Lendo a planilha de navios…</div>';
   $("monthlyChart").addEventListener("mousemove",handleChartMove);$("monthlyChart").addEventListener("mouseleave",()=>$("chartTooltip").style.opacity=0);$("monthlyChart").addEventListener("click",handleChartClick);$("closeDrawer").addEventListener("click",closeDrawer);$("drawerBackdrop").addEventListener("click",closeDrawer);document.addEventListener("keydown",e=>{if(e.key==="Escape")closeDrawer()});window.addEventListener("resize",()=>{clearTimeout(window.__resize);window.__resize=setTimeout(()=>{if(state.dataLoaded)render()},120)});
   state.ready=true;urlState.applying=false;applyUrl(location.search);
@@ -1370,15 +1372,13 @@ function showNoAccess(){
 /** Abre uma tela pelo nome da aba (alertas e atalhos). */
 window.openView=view=>{if(!canView(view))return;applyUrl(`?aba=${view}`);syncUrl()};
 /* Telas de cada menu e o acesso que libera cada uma (o servidor confere de novo em cada pedido). */
-const VIEW_ACCESS={operacional:"indicadores",ocupacao:"indicadores",descarga:"indicadores",pesagem:"indicadores",lineup:"lineup",mares:"lineup",producao:"producao",atividades:"atividades",acompanhamento:["atividades","atividades-config"],configuracao:"atividades-config",acessos:"admin",requisicoes:"requisicoes",compras:"compras"};
+const VIEW_ACCESS={operacional:"indicadores",ocupacao:"indicadores",descarga:"indicadores",pesagem:"indicadores",lineup:"lineup",mares:"lineup",producao:"producao",acessos:"admin",compras:"compras"};
 const canView=view=>{if(view.startsWith("equipe"))return Boolean(state.access.equipe);const need=[].concat(VIEW_ACCESS[view]||[]);return need.some(key=>state.access[key])};
 /** Esconde menus, grupos e subabas sem acesso. */
 function applyAccess(){
   const has=key=>Boolean(state.access[key]);
-  document.querySelectorAll("[data-menu]").forEach(button=>{const menu=button.dataset.menu;button.hidden=menu==="atividades"?!(has("atividades")||has("atividades-config")):menu==="acessos"?!has("admin"):!has(menu)});
+  document.querySelectorAll("[data-menu]").forEach(button=>{const menu=button.dataset.menu;button.hidden=menu==="acessos"?!has("admin"):!has(menu)});
   document.querySelectorAll("[data-indicator]").forEach(button=>{button.hidden=!has("indicadores")});
-  document.querySelector('[data-activity="turno"]').hidden=!has("atividades");
-  document.querySelector('[data-activity="configuracao"]').hidden=!has("atividades-config");
   document.querySelectorAll(".side-group").forEach(group=>{group.hidden=!group.querySelector(".side-link:not([hidden])")});
 }
 /** Se a URL pede uma tela sem acesso (ou nenhuma), abre a primeira liberada. */
@@ -1388,19 +1388,14 @@ function allowedView(){
   if(!first){state.menu=null;return}
   const target=TpsUrlState.parse(`?aba=${first}`).view;
   if(target==="acessos")state.menu="acessos";
-  else if(target==="requisicoes")state.menu="requisicoes";
   else if(target==="compras")state.menu="compras";
   else if(target==="producao")state.menu="producao";
-  else if(["atividades","acompanhamento","configuracao"].includes(target)){state.menu="atividades";state.activityView=target==="atividades"?"turno":target}
   else if(target.startsWith("equipe")){state.menu="equipe";state.teamView="resumo"}
   else if(target==="lineup"||target==="mares"){state.menu="lineup";state.lineupView=target==="mares"?"mares":"planejamento"}
   else{state.menu="indicadores";state.indicator=target}
 }
 document.fonts?.addEventListener?.("loadingdone",()=>{if(state.dataLoaded)render()});
 init().catch(error=>{document.querySelector("main").innerHTML=`<div class="empty"><strong>Não foi possível abrir o painel.</strong><p>${escapeHtml(error.message)}</p></div>`});
-/* Clique numa notificação de atividade: abre a lista do turno. */
-window.openActivities=()=>{state.menu="atividades";state.activityView="turno";activateNavigation()};
-window.openRequisitions=()=>{state.menu="requisicoes";activateNavigation()};
 /* Ficha de pessoa aberta de outra subaba da Equipe: vai para Pessoas. */
 window.openTeamView=view=>{state.menu="equipe";state.teamView=view;activateNavigation()};
 /* Abre ou fecha um grupo do menu lateral (Operação, RH). */

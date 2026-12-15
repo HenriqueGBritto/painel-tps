@@ -82,3 +82,11 @@ test("ignora valores invalidos e filtros fora da respectiva aba", () => {
     "?aba=equipe"
   );
 });
+
+test("links antigos de Atividades e Requisicoes redirecionam para a visao padrao", () => {
+  for (const legacy of ["atividades", "acompanhamento", "configuracao", "requisicoes"]) {
+    const parsed = TpsUrlState.parse(`?aba=${legacy}`);
+    assert.deepEqual(parsed, emptyBase);
+    assert.equal(TpsUrlState.serialize(parsed), "");
+  }
+});

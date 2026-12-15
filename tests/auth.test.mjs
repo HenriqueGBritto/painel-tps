@@ -46,9 +46,9 @@ test("cada ação exige o acesso certo", () => {
   assert.equal(can(user(["indicadores"]), ACTIONS.readOperations), true);
   assert.equal(can(user(["lineup"]), ACTIONS.readOperations), true);
   assert.equal(can(user(["lineup"]), ACTIONS.readDischarge), false);
-  assert.equal(can(user(["atividades"]), ACTIONS.editShift), true);
-  assert.equal(can(user(["atividades"]), ACTIONS.configure), false);
-  assert.equal(can(user(["atividades-config"]), ACTIONS.readHistory), true);
+  assert.equal(can(user(["producao"]), ACTIONS.readProduction), true);
+  assert.equal(can(user(["producao"]), ACTIONS.readPurchases), false);
+  assert.equal(can(user(["compras"]), ACTIONS.readPurchases), true);
   assert.equal(can(user(["equipe"]), ACTIONS.readTeam), true);
   assert.equal(can(user(["producao"]), ACTIONS.manageAccess), false);
   assert.equal(can(user([]), ACTIONS.ownAccount), true);
@@ -76,15 +76,15 @@ test("administrador inicial: primeiro login cria o perfil com todos os acessos",
 
 test("fluxo completo: cadastro com senha provisória, troca obrigatória e acesso só ao liberado", async () => {
   const admin = await signIn(ADMIN.email, ADMIN.password);
-  const created = await call("/api/acessos/criar", { cookie: admin, body: { name: "Ana Assistente", email: "Ana@Painel.test", password: "Provisoria1", permissions: ["atividades", "lineup", "inventada"], assistantId: "helio" } });
+  const created = await call("/api/acessos/criar", { cookie: admin, body: { name: "Ana Assistente", email: "Ana@Painel.test", password: "Provisoria1", permissions: ["producao", "lineup", "inventada"], assistantId: "helio" } });
   assert.equal(created.status, 200, JSON.stringify(created.body));
   assert.equal((await call("/api/acessos/criar", { cookie: admin, body: { name: "Ana", email: "ana@painel.test", password: "Provisoria1" } })).status, 409, "e-mail repetido");
 
   let ana = await signIn("ana@painel.test", "Provisoria1");
   const first = await call("/api/auth/eu", { cookie: ana });
   assert.equal(first.body.user.mustChangePassword, true);
-  assert.deepEqual(first.body.user.permissions, ["atividades", "lineup"], "acesso desconhecido é descartado");
-  const blocked = await authorize(request("/api/atividades/turno", { cookie: ana }), ACTIONS.readShift);
+  assert.deepEqual(first.body.user.permissions, ["producao", "lineup"], "acesso desconhecido é descartado");
+  const blocked = await authorize(request("/api/producao", { cookie: ana }), ACTIONS.readProduction);
   assert.deepEqual([blocked.status, blocked.code], [403, "trocar-senha"], "nada funciona antes de trocar a senha");
 
   assert.match((await call("/api/auth/senha", { cookie: ana, body: { password: "Provisoria1", confirm: "Provisoria1" } })).body.error, /diferente/);
@@ -96,7 +96,7 @@ test("fluxo completo: cadastro com senha provisória, troca obrigatória e acess
   ana = cookieOf(changed.setCookie);
   assert.equal((await call("/api/auth/login", { body: { email: "ana@painel.test", password: "Provisoria1" } })).status, 401, "a provisória deixa de valer");
 
-  const allowed = await authorize(request("/api/atividades/turno", { cookie: ana }), ACTIONS.editShift);
+  const allowed = await authorize(request("/api/producao", { cookie: ana }), ACTIONS.readProduction);
   assert.equal(allowed.allowed, true);
   assert.deepEqual([allowed.user.name, allowed.user.assistantId], ["Ana Assistente", "helio"]);
   assert.equal((await authorize(request("/x", { cookie: ana }), ACTIONS.readTeam)).status, 403, "Equipe não liberada");

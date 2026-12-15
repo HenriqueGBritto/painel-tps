@@ -1,6 +1,5 @@
-/* Turnos operacionais e escala 2x2 da aba Atividades.
-   Funções puras, usadas no navegador e na API (netlify/lib/activities.mjs) e testadas em tests/shifts.test.mjs.
-   Carregado como script comum no navegador: expõe window.TpsShifts.
+/* Turnos operacionais (Diurno/Noturno) e utilitários de data/fuso usados na aba Equipe.
+   Funções puras, carregadas como script comum no navegador: expõe window.TpsShifts.
 
    Turno operacional = data de início + D (Diurno) ou N (Noturno), ex.: "2026-10-14_N".
    O Noturno atravessa a meia-noite: 02:00 do dia 15 pertence a "2026-10-14_N".

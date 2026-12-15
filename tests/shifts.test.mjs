@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import "../public/shifts.js";
-import { DEFAULT_CONFIG } from "../netlify/lib/activities.mjs";
 
 const S = globalThis.TpsShifts;
+const SAMPLE_CONFIG = {
+  rotations: {
+    D: { members: ["helio", "roger"], blockDays: 2, referenceDate: "2026-10-13" },
+    N: { members: ["andres", "matheus"], blockDays: 2, referenceDate: "2026-10-15" }
+  }
+};
 /** Horário de Brasília (UTC-3) para instante. */
 const br = text => new Date(`${text}:00-03:00`);
 
@@ -52,7 +57,7 @@ test("turno: horário da atividade no Noturno depois da meia-noite cai no dia se
 });
 
 test("escala 2x2: rodízio do Diurno e do Noturno a partir da referência, para frente e para trás", () => {
-  const who = (date, kind) => { const slot = S.scheduledFor(S.makeId(date, kind), DEFAULT_CONFIG); return `${slot.assistantId}:${slot.dayOfBlock}`; };
+  const who = (date, kind) => { const slot = S.scheduledFor(S.makeId(date, kind), SAMPLE_CONFIG); return `${slot.assistantId}:${slot.dayOfBlock}`; };
   // Alinhado às equipes do 2x2: 13–14/10/2026 = B + D (Hélio e Matheus), 15–16/10 = A + C (Roger e Andrés).
   assert.equal(who("2026-10-14", "D"), "helio:2");
   assert.equal(who("2026-10-14", "N"), "matheus:2", "noite de 14/10 = equipe D (Matheus)");
@@ -64,13 +69,13 @@ test("escala 2x2: rodízio do Diurno e do Noturno a partir da referência, para 
 
 test("escala 2x2: quem trabalha às 02:00 é o escalado do Noturno que começou no dia anterior", () => {
   const shiftId = S.shiftIdAt(br("2026-10-15T02:00"));
-  assert.equal(S.scheduledFor(shiftId, DEFAULT_CONFIG).assistantId, "matheus");
+  assert.equal(S.scheduledFor(shiftId, SAMPLE_CONFIG).assistantId, "matheus");
 });
 
 test("escala 2x2: ajuste pontual tem prioridade sobre o rodízio", () => {
   const overrides = { "2026-10-15_D": { assistantId: "helio", reason: "Troca com Roger" } };
-  assert.deepEqual(S.scheduledFor("2026-10-15_D", DEFAULT_CONFIG, overrides), { assistantId: "helio", source: "ajuste", reason: "Troca com Roger", dayOfBlock: null });
-  assert.equal(S.scheduledFor("2026-10-15_N", DEFAULT_CONFIG, overrides).assistantId, "andres", "o ajuste vale só para aquele turno");
+  assert.deepEqual(S.scheduledFor("2026-10-15_D", SAMPLE_CONFIG, overrides), { assistantId: "helio", source: "ajuste", reason: "Troca com Roger", dayOfBlock: null });
+  assert.equal(S.scheduledFor("2026-10-15_N", SAMPLE_CONFIG, overrides).assistantId, "andres", "o ajuste vale só para aquele turno");
   assert.equal(S.scheduledFor("2026-10-15_D", { rotations: {} }).source, "sem escala");
 });
 

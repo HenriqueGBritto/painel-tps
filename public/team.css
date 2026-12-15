@@ -1,5 +1,5 @@
 /* Aba Equipe (somente leitura). Reaproveita .base-heading, .base-filters, .base-sheet, .base-table e .base-kpis
-   (discharge.css) e .act-button/.act-nav/.act-chip (activities.css). */
+   (discharge.css) e .act-button/.act-nav/.act-chip (styles.css). */
 .team-panel{max-width:1220px;margin:0 auto;font-family:var(--trl-font-corpo)}
 .team-panel .base-table{min-width:0}
 .team-panel .base-table th,.team-panel .base-table td{white-space:normal;text-align:left}

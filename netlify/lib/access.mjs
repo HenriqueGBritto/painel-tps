@@ -5,10 +5,6 @@
 import { sessionUser } from "./auth.mjs";
 
 export const ACTIONS = {
-  readShift: "atividades:ler",
-  editShift: "atividades:executar",
-  readHistory: "atividades:acompanhar",
-  configure: "atividades:configurar",
   readTeam: "equipe:ver",
   refreshTeam: "equipe:atualizar",
   readOperations: "dados:navios",
@@ -18,9 +14,6 @@ export const ACTIONS = {
   manageAccess: "acessos:gerenciar",
   ownAccount: "conta:propria",
   readAlerts: "alertas:ver",
-  readRequisitions: "requisicoes:ver",
-  sendRequisitions: "requisicoes:enviar",
-  configureRequisitions: "requisicoes:configurar",
   readSof: "sof:ver",
   sendSof: "sof:enviar",
   manageSofStandards: "sof:padronizar",
@@ -30,10 +23,6 @@ export const ACTIONS = {
 
 /** Acessos que liberam cada ação (basta ter um). Lista vazia = qualquer pessoa logada. */
 export const REQUIRED = {
-  [ACTIONS.readShift]: ["atividades", "atividades-config"],
-  [ACTIONS.editShift]: ["atividades"],
-  [ACTIONS.readHistory]: ["atividades", "atividades-config"],
-  [ACTIONS.configure]: ["atividades-config"],
   [ACTIONS.readTeam]: ["equipe"],
   [ACTIONS.refreshTeam]: ["equipe"],
   [ACTIONS.readOperations]: ["indicadores", "lineup"],
@@ -44,10 +33,6 @@ export const REQUIRED = {
   [ACTIONS.ownAccount]: [],
   // Cada pessoa recebe só os alertas das telas dela (filtro em alerts.mjs).
   [ACTIONS.readAlerts]: [],
-  [ACTIONS.readRequisitions]: ["requisicoes"],
-  [ACTIONS.sendRequisitions]: ["requisicoes"],
-  // Feriados mudam a capatazia esperada de todos: só quem configura as Atividades ou administra.
-  [ACTIONS.configureRequisitions]: ["atividades-config", "admin"],
   [ACTIONS.readSof]: ["indicadores"],
   // Por enquanto qualquer pessoa logada envia SOF; os acessos serão separados depois.
   [ACTIONS.sendSof]: [],

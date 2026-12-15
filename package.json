@@ -7,8 +7,7 @@
   },
   "dependencies": {
     "@netlify/blobs": "11.1.1",
-    "firebase-admin": "^13.5.0",
-    "unpdf": "1.8.1"
+    "firebase-admin": "^13.5.0"
   },
   "scripts": {
     "dev": "node scripts/dev-server.mjs",
