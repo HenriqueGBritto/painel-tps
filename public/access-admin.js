@@ -6,7 +6,7 @@
   const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
   const dateTime = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
   const when = value => value ? dateTime.format(new Date(value)).replace(",", "") : "";
-  const state = { data: null, assistants: [], editing: null, started: false, busy: false };
+  const state = { data: null, editing: null, started: false, busy: false };
 
   async function api(path, body) {
     const response = await fetch(path, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -34,10 +34,6 @@
       </fieldset>
       <div class="access-presets">Atalhos: ${Object.keys(presets).map(name => `<button type="button" class="act-link" data-preset="${escapeHtml(name)}">${escapeHtml(name)}</button>`).join("")}<button type="button" class="act-link" data-preset="">Limpar</button></div>`;
   }
-  function assistantHtml(selected = null) {
-    if (!state.assistants.length) return "";
-    return `<label>Assistente nas Atividades<select name="assistantId"><option value="">Nenhum</option>${state.assistants.map(item => `<option value="${escapeHtml(item.id)}"${item.id === selected ? " selected" : ""}>${escapeHtml(item.name)}</option>`).join("")}</select></label>`;
-  }
 
   function render() {
     const { users, history, permissions } = state.data;
@@ -54,7 +50,6 @@
       ].join("");
       const edit = editing ? `<form class="access-form" data-form="edit" data-uid="${escapeHtml(user.uid)}">
           <label>Nome<input name="name" value="${escapeHtml(user.name)}" maxlength="80" required></label>
-          ${assistantHtml(user.assistantId)}
           ${user.bootstrap ? `<p class="act-muted access-actions">Administrador inicial: sempre tem todos os acessos.</p>` : permissionsHtml(user.permissions)}
           <div class="access-actions"><button type="submit" class="act-button is-primary">Salvar</button><button type="button" class="act-link" data-action="cancel">Cancelar</button></div>
           <div class="access-actions">
@@ -75,7 +70,6 @@
           <label>Nome<input name="name" maxlength="80" required autocomplete="off"></label>
           <label>E-mail<input name="email" type="email" required autocomplete="off" spellcheck="false"></label>
           <label>Senha provisória<input name="password" value="${provisional()}" minlength="8" required autocomplete="off" spellcheck="false"></label>
-          ${assistantHtml()}
           ${permissionsHtml(state.data.presets.Assistente)}
           <div class="access-actions"><button type="submit" class="act-button is-primary">Cadastrar</button></div>
         </form>
@@ -100,9 +94,7 @@
   async function load() {
     announce("Carregando acessos…");
     try {
-      const [data, settings] = await Promise.all([api("/api/acessos"), api("/api/atividades/configuracao").catch(() => null)]);
-      state.data = data;
-      state.assistants = (settings?.assistants || []).filter(item => item.active !== false);
+      state.data = await api("/api/acessos");
       render();
       announce("");
     } catch (error) {
@@ -132,12 +124,12 @@
     event.preventDefault();
     const data = Object.fromEntries(new FormData(form));
     if (form.dataset.form === "create") {
-      const body = { name: data.name, email: data.email, password: data.password, assistantId: data.assistantId || null, permissions: formPermissions(form) };
+      const body = { name: data.name, email: data.email, password: data.password, permissions: formPermissions(form) };
       act(() => api("/api/acessos/criar", body), `Acesso de ${data.name} criado. Senha provisória: ${data.password}`);
     }
     if (form.dataset.form === "edit") {
       const user = state.data.users.find(item => item.uid === form.dataset.uid);
-      const body = { uid: form.dataset.uid, name: data.name, assistantId: data.assistantId ?? undefined, ...(user?.bootstrap ? {} : { permissions: formPermissions(form) }) };
+      const body = { uid: form.dataset.uid, name: data.name, ...(user?.bootstrap ? {} : { permissions: formPermissions(form) }) };
       act(() => api("/api/acessos/alterar", body), "Acesso atualizado.");
     }
   }

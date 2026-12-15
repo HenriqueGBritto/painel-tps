@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { memoryStore } from "../netlify/lib/activities-store.mjs";
-import * as A from "../netlify/lib/activities.mjs";
-import { operationsAlerts, dischargeAlerts, activityAlerts, alertsFor } from "../netlify/lib/alerts.mjs";
+import { operationsAlerts, dischargeAlerts, alertsFor } from "../netlify/lib/alerts.mjs";
 
 const br = text => new Date(`${text}:00-03:00`);
 const ids = list => list.map(alert => alert.id);
@@ -30,24 +28,10 @@ test("descarga: parada há mais de 2 dias e previsão do mês abaixo do plano", 
   assert.equal(dischargeAlerts({ origin: "fallback" })[0].level, "critical");
 });
 
-test("atividades: atrasadas no turno atual e passagem não recebida depois de 30 minutos", async () => {
-  const store = memoryStore();
-  A.useTeamProvider(async () => null);
-  await A.ensureShift(store, "2026-10-22_D", { now: br("2026-10-22T07:05") });
-  assert.deepEqual(await activityAlerts(store, br("2026-10-22T07:20")), [], "começou há 20 minutos, nada atrasado ainda");
-  const late = await activityAlerts(store, br("2026-10-22T12:00"));
-  assert.ok(late.some(alert => alert.title === "3 atividades atrasadas no Diurno · 22/10/2026"), JSON.stringify(late));
-  assert.ok(late.some(alert => alert.id === "turno-nao-recebido-2026-10-22_D"));
-  await A.receiveShift(store, { shiftId: "2026-10-22_D" }, { id: "helio", name: "Hélio" }, { now: br("2026-10-22T12:01") });
-  assert.ok(!(await activityAlerts(store, br("2026-10-22T12:02"))).some(alert => alert.id.startsWith("turno-nao-recebido")));
-  assert.deepEqual(await activityAlerts(store, br("2026-10-23T12:00")), [], "turno que ninguém abriu não gera alerta (nem é criado)");
-  assert.equal(await store.get(A.COLLECTIONS.shifts, "2026-10-23_D"), null);
-});
-
 test("cada pessoa recebe só os alertas das telas dela; uma fonte com erro não derruba as outras", async () => {
   const now = br("2026-10-22T12:00");
   const sources = {
-    now, store: null,
+    now,
     readOperations: async () => ({ origin: "fallback" }),
     readDischarge: async () => { throw new Error("Blobs fora do ar"); }
   };

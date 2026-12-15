@@ -4,8 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="Painel interativo das operações portuárias da Triunfo Logística.">
+  <meta name="theme-color" content="#DA202C">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Painel TPS">
   <title>Painel de Operações | Triunfo Logística</title>
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
   <link rel="preload" href="/fonts/din-bold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/poppins-regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="brand.css">
@@ -14,11 +22,9 @@
   <link rel="stylesheet" href="sof.css">
   <link rel="stylesheet" href="navigation.css">
   <link rel="stylesheet" href="insights.css">
-  <link rel="stylesheet" href="activities.css">
   <link rel="stylesheet" href="team.css">
   <link rel="stylesheet" href="auth.css">
   <link rel="stylesheet" href="alerts.css">
-  <link rel="stylesheet" href="requisitions.css">
   <link rel="stylesheet" href="purchases.css">
 </head>
 <body class="auth-locked">
@@ -32,8 +38,6 @@
             <button type="button" class="side-link active" data-menu="indicadores" aria-current="page"><span aria-hidden="true">▦</span> Indicadores</button>
             <button type="button" class="side-link" data-menu="lineup"><span aria-hidden="true">▤</span> Lineup</button>
             <button type="button" class="side-link" data-menu="producao"><span aria-hidden="true">▥</span> Produção</button>
-            <button type="button" class="side-link" data-menu="atividades"><span aria-hidden="true">▧</span> Atividades</button>
-            <button type="button" class="side-link" data-menu="requisicoes"><span aria-hidden="true">▤</span> Requisições</button>
           </div>
         </div>
         <div class="side-group" data-group="compras">
@@ -101,11 +105,6 @@
       <nav class="subnav" id="lineupNav" aria-label="Seções do lineup" hidden>
         <button type="button" class="subtab active" data-lineup="planejamento" aria-current="page">Planejamento</button>
         <button type="button" class="subtab" data-lineup="mares">Tábua de maré</button>
-      </nav>
-      <nav class="subnav" id="activityNav" aria-label="Seções de atividades" hidden>
-        <button type="button" class="subtab active" data-activity="turno" aria-current="page">Turno</button>
-        <button type="button" class="subtab" data-activity="acompanhamento">Acompanhamento</button>
-        <button type="button" class="subtab" data-activity="configuracao">Configuração</button>
       </nav>
       <nav class="subnav" id="teamNav" aria-label="Seções da equipe" hidden>
         <button type="button" class="subtab active" data-team="resumo" aria-current="page">Resumo</button>
@@ -287,38 +286,6 @@
         <p class="base-status act-status-line" id="teamStatus" role="status" aria-live="polite"></p>
         <div id="teamContent"></div>
       </section>
-      <section id="atividades" class="tab-panel activities-panel">
-        <div class="base-heading"><div><p class="eyebrow">PASSAGEM DE SERVIÇO</p><h2>Atividades do turno</h2><p>Lista do turno, pendências herdadas e passagem para quem assume.</p></div><button type="button" class="production-refresh act-alerts" id="activitiesAlerts" aria-pressed="false">Ativar alertas</button></div>
-        <p class="base-status act-status-line" id="activitiesStatus" role="status" aria-live="polite"></p>
-        <div id="activitiesShift" class="act-shift"></div>
-      </section>
-      <section id="acompanhamento" class="tab-panel activities-panel">
-        <div class="base-heading"><div><p class="eyebrow">ATIVIDADES</p><h2>Acompanhamento dos turnos</h2><p>O que foi feito, o que ficou pendente e as passagens de serviço.</p></div></div>
-        <form class="base-filters" id="activitiesHistoryForm" aria-label="Filtros do acompanhamento"><label>De<input id="activitiesFrom" type="date" required></label><label>Até<input id="activitiesTo" type="date" required></label><label>Assistente<select id="activitiesWho"><option value="">Todos</option></select></label><button type="submit" class="act-button is-primary">Filtrar</button><button type="button" class="act-button" id="activitiesExport" disabled title="Baixar os turnos e as atividades do período filtrado">Baixar Excel</button></form>
-        <p class="base-status act-status-line" id="activitiesHistoryStatus" role="status" aria-live="polite"></p>
-        <div id="activitiesHistory"></div>
-      </section>
-      <section id="configuracao" class="tab-panel activities-panel">
-        <div class="base-heading"><div><p class="eyebrow">ATIVIDADES</p><h2>Configuração</h2><p>Escala 2x2, ajustes pontuais, atividades fixas e equipe.</p></div></div>
-        <p class="base-status act-status-line" id="activitiesSettingsStatus" role="status" aria-live="polite"></p>
-        <div id="activitiesSettings"></div>
-      </section>
-      <section id="requisicoes" class="tab-panel activities-panel">
-        <div class="base-heading"><div><p class="eyebrow">ESTIVA · OGMO</p><h2>Requisições de estiva</h2><p>Envie o PDF impresso pelo sistema do OGMO. O painel confere pela instrução de trabalho.</p></div><button type="button" class="production-refresh act-alerts" id="requisitionsAlerts" aria-pressed="false">Ativar alertas</button></div>
-        <div id="requisitionsPanel">
-          <div class="req-upload">
-            <label class="req-drop" id="requisitionsDrop"><input type="file" id="requisitionsFile" accept="application/pdf,.pdf" multiple><strong>Arraste o PDF da requisição aqui ou clique para escolher</strong><span>Um arquivo por requisição, com todos os ternos. Pode enviar vários de uma vez.</span></label>
-          </div>
-          <p class="base-status act-status-line" id="requisitionsStatus" role="status" aria-live="polite"></p>
-          <form class="base-filters" id="requisitionsFilters" aria-label="Filtros das requisições"><label>Mostrar<select id="requisitionsMode"><option value="periodo">Período</option><option value="dia">Um dia</option></select></label><label id="requisitionsFromLabel"><span id="requisitionsFromText">De</span><input id="requisitionsFrom" type="date" required></label><label id="requisitionsToLabel">Até<input id="requisitionsTo" type="date" required></label><label>Resultado<select id="requisitionsResult"><option value="">Todos</option><option value="reprovado">Reprovadas</option><option value="confirmar">Para confirmar</option><option value="aprovado">Aprovadas</option></select></label><button type="submit" class="act-button is-primary">Filtrar</button><button type="button" class="act-button" id="requisitionsSearch" title="O robô entra no OGMO, lê as requisições desses dias, confere e baixa o PDF e o DA9 (leva alguns minutos)">Buscar no OGMO</button></form>
-          <p class="req-search" id="requisitionsSearchStatus" role="status" aria-live="polite" hidden></p>
-          <div class="req-sync" id="requisitionsSync" role="status" hidden></div>
-          <section class="req-upcoming" id="requisitionsUpcoming" aria-label="Próximos períodos" hidden></section>
-          <div class="req-summary" id="requisitionsSummary"></div>
-          <div id="requisitionsList"></div>
-          <details class="req-holidays-box" id="requisitionsHolidays"></details>
-        </div>
-      </section>
       <section id="compras" class="tab-panel operational-base-panel sof-panel purchases-panel">
         <div class="base-heading"><div><p class="eyebrow">COMPRAS · CONTROLE DE RMS</p><h2>Compras</h2><p>RMS do TPS (centro de custo 02.01) pela data de término (material entregue e pago); sem término, pela abertura. Gasto = valor da NF quando houver; sem NF, o valor final da RMS. Sem as canceladas.</p></div>
           <div class="sof-actions"><a class="base-upload" id="purchasesSheet" target="_blank" rel="noopener" hidden>Abrir planilha <span aria-hidden="true">↗</span></a></div></div>
@@ -417,7 +384,6 @@
   <script src="sof-core.js"></script>
   <script src="url-state.js"></script>
   <script src="shifts.js"></script>
-  <script src="activities.js"></script>
   <script src="team-schedule.js"></script>
   <script src="team.js"></script>
   <script src="production.js"></script>
@@ -426,7 +392,6 @@
   <script src="purchases-core.js"></script>
   <script src="purchases.js"></script>
   <script src="access-admin.js"></script>
-  <script src="requisitions.js"></script>
   <script src="alerts.js"></script>
   <script src="app.js"></script>
   <script src="export.js"></script>

@@ -1,6 +1,16 @@
 {
-  "version": "v2.2.0",
+  "version": "v2.3.0",
   "releases": [
+    {
+      "version": "v2.3.0",
+      "date": "2026-12-15",
+      "title": "PWA Instalável e Otimização de Módulos",
+      "notes": [
+        "Painel transformado em PWA instalável no celular (Android/iOS) e desktop com manifesto, ícones da marca e Service Worker enxuto vinculado à versão do painel.",
+        "Remoção completa dos módulos não utilizados de Atividades e Requisições (OGMO) da interface, estilos, scripts e rotinas agendadas, reduzindo o peso de carregamento.",
+        "Links antigos de Atividades e Requisições passaram a redirecionar silenciosamente para a aba padrão sem exibir erros."
+      ]
+    },
     {
       "version": "v2.2.0",
       "date": "2026-12-15",

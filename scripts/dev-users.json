@@ -10,8 +10,7 @@
         "indicadores",
         "lineup",
         "producao",
-        "atividades",
-        "atividades-config",
+        "compras",
         "equipe",
         "admin"
       ],
@@ -25,8 +24,7 @@
       "permissions": [
         "indicadores",
         "lineup",
-        "producao",
-        "atividades"
+        "producao"
       ],
       "mustChangePassword": false
     },
@@ -36,7 +34,7 @@
       "name": "Novo acesso (teste)",
       "password": "Dev7279fcd4959f7",
       "permissions": [
-        "atividades"
+        "lineup"
       ],
       "mustChangePassword": true
     }
