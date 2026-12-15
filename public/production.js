@@ -1,7 +1,3 @@
-const productionWorkbooks = {
-  outras: "1KDStqZVY5vBG4LwByytYa2QSyNcjg9KQJXlV1rN43PU",
-  potassio: "12itSxDBxOiB9c-IsgN9lA0Xcyls0DgsLQ6cFeGugJ30"
-};
 const productionNumber = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const productionTime = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const productionDateTime = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -489,12 +485,15 @@ async function loadProduction(force = false) {
     productionState.fetchedAt = payload.generatedAt || new Date().toISOString();
     productionState.lastFetch = Date.now();
     const failures = Object.keys(productionState.errors).length;
+    const failureNote = failures ? `${Object.values(productionState.errors).join(" · ")} · ` : "";
     const count = Object.keys(nextData).length;
     const years = [...new Set(Object.values(nextData).map(item => productionDateParts(item.start)?.year).filter(Boolean))].sort((a, b) => a - b);
     const yearNote = years.length === 1 ? ` de ${years[0]}` : years.length > 1 ? ` (${years[0]}–${years.at(-1)})` : "";
-    status.textContent = `${refreshNote}${count} navios${yearNote} · ${failures ? `${failures} ${failures === 1 ? "erro de leitura" : "erros de leitura"} · ` : ""}Consulta em ${productionTime.format(new Date(productionState.fetchedAt))}. Use “Atualizar produção” para consultar novamente.`;
-  } catch {
-    status.textContent = "Não foi possível atualizar agora. Os últimos dados consultados permanecem na tela; tente novamente.";
+    status.textContent = `${refreshNote}${count} navios${yearNote} · ${failureNote}Consulta em ${productionTime.format(new Date(productionState.fetchedAt))}. Use “Atualizar produção” para consultar novamente.`;
+  } catch (error) {
+    const message = error?.message || "Não foi possível atualizar agora.";
+    if (!Object.keys(productionState.data).length) productionState.errors = { geral: message };
+    status.textContent = Object.keys(productionState.data).length ? `${message} Os últimos dados consultados permanecem na tela.` : message;
   } finally {
     productionState.loading = false;
     refresh.disabled = false;

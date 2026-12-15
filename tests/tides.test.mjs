@@ -23,7 +23,7 @@ function createTideHarness(files) {
   };
   const requested = [];
   const context = vm.createContext({
-    state: { tideDays: null, tidePeaks: [], tideYears: [], tideAttemptedYears: new Set() },
+    state: { tideDays: null, tidePeaks: [], tideYears: [], tideAttemptedYears: new Set(), tideAvailableYears: null },
     fmtTwo: new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     fmtDateTime: new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }),
     $: id => nodes[id] || null,
@@ -58,6 +58,26 @@ test("tábua de maré carrega 2026 sem quebrar quando 2027 ainda não existe e e
   assert.equal(context.tideDetail(new Date("2026-12-31T12:00:00-03:00")), "31/12/2026, 16:30 · 1,30 m");
   assert.equal(context.tideDetail(new Date("2026-12-31T23:30:00-03:00")), "Sem preamar futura na tábua disponível (até 2026)");
   assert.equal(context.tideDetail(new Date("2027-01-02T10:00:00-03:00")), "Sem preamar futura (tábua de 2027 indisponível)");
+});
+
+test("tábua de maré usa tides-index.json e não requisita tides-2027.json quando indisponível", async () => {
+  const { context, nodes, requested } = createTideHarness({
+    "/tides-index.json": { years: [2026] },
+    "/tides-2026.json": {
+      year: 2026,
+      days: {
+        "2026-12-31": [{ time: "04:00", height: 1.2 }, { time: "10:00", height: 0.3 }]
+      }
+    }
+  });
+  await context.setupTides();
+  assert.ok(requested.includes("/tides-index.json"));
+  assert.ok(requested.includes("/tides-2026.json"));
+  assert.ok(!requested.includes("/tides-2027.json"), "não deve disparar 404 para 2027");
+  nodes.tideDate.value = "2027-01-01";
+  await context.renderTides();
+  assert.ok(!requested.includes("/tides-2027.json"), "mudar data para 2027 não requisita arquivo ausente");
+  assert.match(nodes.tideStatus.textContent, /Tábua disponível para 2026/);
 });
 
 test("tábua de maré combina 2026 e 2027 na virada de ano para preamar futura e calendário", async () => {

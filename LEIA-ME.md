@@ -4,39 +4,37 @@ Este pacote contém o site em `public/` e a função de leitura em `netlify/func
 
 ## De onde vêm os dados
 
-O painel lê as duas bases **direto do Google Drive** a cada acesso. Não existe mais upload de planilha nem PIN.
+O painel lê as planilhas **direto do Google Drive / Google Planilhas usando autenticação por conta de serviço** (`FIREBASE_SERVICE_ACCOUNT_JSON`) com escopos **exclusivamente de leitura** (`spreadsheets.readonly` e `drive.readonly`). Não existem links públicos nem snapshots iniciais versionados no repositório.
 
-| Base | Arquivo no Drive | Usada em |
-|---|---|---|
-| Navios | `dados_navios_dinamico_triunfo` (Google Planilhas, ID `17ntu_37jz9tdPbwRFXSFteiiCsuJR7LVpfktHxijiDU`; o .xlsm antigo `1nPBFECVbRr7cYxxmGRXdT3F9f0zT_wWm` não é mais lido) | Navios em andamento, desatracação/berço/cliente da Base SOF, Ferro gusa |
-| Lineup | Aba `LINEUP` da planilha de produção "outras" (Google Planilhas, ID `1KDStqZVY5vBG4LwByytYa2QSyNcjg9KQJXlV1rN43PU`) | Lineup e peso previsto dos navios atracados |
-| Indicadores | `Base - Indicadores Operacionais TPS` (Google Planilhas, ID `1woiO6dt_Nmd6DQ6KwWiwbyXQ0T4mtYd_TTZukouSP8I`; o .xlsx antigo `12ionZt6pJ7yeX59EUX-rppOCugcvp9F7` não é mais lido) | Descarga e Pesagem |
-| Base SOF | Histórico fixo `netlify/lib/initial-sof.json` (aba Base SOF, 2025–2026) + SOFs enviados no painel (Firestore) | Operacional e Ocupação |
-| Equipe | Planilha da equipe TPS (arquivo .xlsx no Drive, ID `1qeQgIOmbg9jW1l0id6Sgt39y657PTzbM`) | Aba Equipe (somente leitura) |
-| Compras | `Controle_RMS_2025_2026_classificado.xlsx` (ID `1SoWGctzB4l3DmtY2H7sOdHnUgG1iogjA`, trocável por `TPS_SHEET_PURCHASES`) | Aba Compras |
+| Base | Variável de ambiente no Netlify | Planilha / origem | Usada em |
+|---|---|---|---|
+| Navios | `TPS_SHEET_OPERATIONS` | `dados_navios_dinamico_triunfo` | Navios em andamento, Lineup, Ferro gusa |
+| Lineup | `TPS_SHEET_LINEUP` (opcional; se ausente, usa `TPS_SHEET_PRODUCAO_OUTRAS`) | Aba `LINEUP` da planilha de produção "outras" | Lineup e peso previsto dos navios atracados |
+| Indicadores | `TPS_SHEET_DISCHARGE` | `Base - Indicadores Operacionais TPS` | Descarga e Pesagem |
+| Produção (outras cargas) | `TPS_SHEET_PRODUCAO_OUTRAS` | Planilha de Produção — outras cargas | Aba Produção |
+| Produção (potássio) | `TPS_SHEET_PRODUCAO_POTASSIO` | Planilha de Produção — potássio | Aba Produção |
+| Equipe | `TPS_SHEET_TEAM` | Planilha da equipe TPS (`.xlsx` no Drive) | Aba Equipe (somente leitura) |
+| Compras | `TPS_SHEET_PURCHASES` | Controle de RMS (`.xlsx` no Drive) | Aba Compras |
 
-As planilhas de navios e de indicadores viraram Google Planilhas nativo em 06/11/2026 e estão compartilhadas como Editor com a conta de serviço do painel (`firebase-adminsdk-fbsvc@painel-tps.iam.gserviceaccount.com`). Em produção o painel as lê pela API do Google Planilhas (`netlify/lib/sheets-api.mjs`, só as abas e colunas usadas), porque exportar a de indicadores em .xlsx leva cerca de 50 s. Sem a conta de serviço (servidor local) ou se a API falhar, usa a exportação .xlsx (a de indicadores passa do limite de 8 s e fica nos dados guardados).
-
-- As planilhas precisam estar compartilhadas como **"Qualquer pessoa com o link – Leitor"**.
-- O site guarda a última leitura das duas planilhas no Netlify Blobs e entrega essa cópia a quem abre o painel, sem esperar o download do Drive.
-- A planilha da equipe é relida só 1 vez por dia (na rodada das 03h de Brasília) ou pelo botão **Atualizar dados** com a aba Equipe aberta; nas outras abas, o botão relê navios e indicadores.
+- Todas as planilhas devem ficar **privadas** (sem compartilhamento "Qualquer pessoa com o link") e compartilhadas apenas com o `client_email` da conta de serviço configurada em `FIREBASE_SERVICE_ACCOUNT_JSON` como **Leitor**.
+- No projeto do Google Cloud dessa conta de serviço, as APIs **Google Sheets API** e **Google Drive API** precisam estar ativadas.
+- O site guarda a última leitura no Netlify Blobs e salva uma cópia de reserva no Firestore (`dashboardDatasets`) após cada leitura bem-sucedida de Navios, Indicadores, Equipe e Compras.
+- Se o Google falhar ou faltar permissão, o painel entrega a cópia de reserva do Firestore e sinaliza **"dados em cache"** no cabeçalho; se uma das planilhas de Produção ainda não estiver compartilhada, o erro aparece de forma clara nas telas de Produção/Lineup sem derrubar Navios ou Indicadores.
+- A planilha da equipe é relida 1 vez por dia (na rodada das 03h de Brasília) ou pelo botão **Atualizar dados** com a aba Equipe aberta; Compras tem atualização própria a cada 6 horas ou pelo botão na aba Compras.
 - A cópia é renovada automaticamente a cada 6 horas pela função agendada `refresh-scheduled` (00h, 06h, 12h e 18h UTC, ou seja, 21h, 03h, 09h e 15h em Brasília). Funções agendadas só rodam no site publicado; numa prévia, use **Run now** em Functions no Netlify.
-- O botão **Atualizar dados**, no cabeçalho, relê as planilhas na hora (cerca de 20 s) e recarrega o painel. Se a última leitura tiver menos de 5 minutos, ele só avisa e não lê de novo.
-- Clicar no selo **"Dados até…"** abre o painel **O que mudou nas planilhas**. Cada leitura nova é comparada com a anterior: navios incluídos, encerrados ou corrigidos, volume parcial, lineup, ferro gusa, dias de descarga, plano mensal, ocorrências e pesagens. O histórico guarda as 15 últimas leituras em que houve alteração e começa a ser montado a partir da primeira leitura depois da publicação.
-- Se a cópia passar de 12 horas (por exemplo, se a rotina agendada falhar), o primeiro acesso relê a planilha sozinho.
-- Os nomes das abas e a posição das colunas precisam continuar iguais. Se uma aba obrigatória sumir, o painel mostra a última base salva com um aviso.
-- Para trocar de arquivo sem alterar o código, crie no Netlify as variáveis `TPS_SHEET_OPERATIONS`, `TPS_SHEET_LINEUP`, `TPS_SHEET_DISCHARGE` e/ou `TPS_SHEET_TEAM` com o link do novo arquivo.
-- Se o Google estiver indisponível, o painel abre com a última base salva no Firestore (ou com a cópia inicial do pacote) e mostra o aviso "planilha indisponível" no topo.
+- O botão **Atualizar dados**, no cabeçalho, relê as planilhas na hora e recarrega o painel. Se a última leitura tiver menos de 5 minutos, ele só avisa e não lê de novo.
+- Clicar no selo no cabeçalho abre o painel **O que mudou nas planilhas**, com histórico das últimas alterações detectadas.
+- Os IDs ficam exclusivamente nas variáveis de ambiente do Netlify e nunca devem ser gravados no código-fonte.
 
 ## Alertas (sino no cabeçalho)
 
-O sino mostra alertas calculados na hora, a partir do que o painel já tem guardado. Cada pessoa só vê os alertas das telas liberadas para ela. O número no sino conta os alertas ainda não vistos naquele navegador. O painel confere ao abrir, a cada 5 minutos e quando a aba volta a ficar visível. Clicar num alerta abre a tela dele.
+O sino mostra alertas calculados na hora, a partir dos dados já cacheados (Netlify Blobs / Firestore), sem disparar novas consultas ao Google. Cada pessoa só vê os alertas das telas liberadas para ela. O número no sino conta os alertas ainda não vistos naquele navegador. O painel confere ao abrir, a cada 5 minutos e quando a aba volta a ficar visível. Clicar num alerta abre a tela dele.
 
-- **Planilha de navios** (Indicadores ou Lineup): nenhuma alteração encontrada nas leituras das últimas 24 horas, ou planilha que não pôde ser lida (cópia de reserva).
-- **Planilha de indicadores** (Indicadores): nenhuma descarga FINALIZADO há mais de 2 dias, ou planilha que não pôde ser lida.
+- **Planilha de navios** (Indicadores ou Lineup): nenhuma alteração encontrada nas leituras das últimas 24 horas, ou planilha exibindo dados em cache (cópia de reserva).
+- **Planilha de indicadores** (Indicadores): nenhuma descarga FINALIZADO há mais de 2 dias, ou planilha exibindo dados em cache.
 - **Descarga abaixo do ritmo** (Indicadores): a previsão do mês, no ritmo atual, não alcança o plano. O alerta mostra quanto falta por dia.
-- **Atividades atrasadas** (Atividades): atividades pendentes com o horário vencido no turno atual.
-- **Passagem não recebida** (Atividades): o turno atual começou há mais de 30 minutos e ninguém confirmou o recebimento.
+- **Compras** (Compras): RMS em aberto fora do prazo (15 dias direta / 30 dias cotada), categoria com gasto acumulado acima do orçamento, ou planilha exibindo dados em cache.
+- **Equipe** (Equipe): turno futuro de assistente sem cobertura por motivo de férias (próximos 30 dias), ou planilha exibindo dados em cache.
 
 Os limites ficam em `LIMITS`, em `netlify/lib/alerts.mjs`. Por enquanto os alertas aparecem só no painel; envio por e-mail precisa de um serviço de e-mail configurado.
 
@@ -44,7 +42,7 @@ Os limites ficam em `LIMITS`, em `netlify/lib/alerts.mjs`. Por enquanto os alert
 
 Os indicadores Operacional e Ocupação vêm dos Statement of Facts (SOF), não mais da planilha de navios.
 
-- **Histórico:** a aba "Base SOF" da planilha de indicadores, só 2025 e 2026, convertida uma vez para `netlify/lib/initial-sof.json` por `node scripts/import-base-sof.mjs` (sem argumento baixa a planilha do Google; com um .xlsx, lê o arquivo). Rodar de novo regera o arquivo; os SOFs enviados no painel não são afetados. **Peso:** na aba Base SOF o bloco de pesos (colunas J–M) ficou uma linha acima em vários navios de gusa (o peso do navio de gusa caiu no navio anterior). `node scripts/fix-base-sof-tons.mjs` corrige pelo peso da planilha de navios (ou, sem ela, pela soma das ocorrências) quando os dois discordam e um deles tem tamanho de navio de gusa; guarda o valor antigo em `tonsBase` e a origem em `tonsSource` (aparece no card Volume da página do navio). Rodar depois de cada `import-base-sof.mjs`. Navio do histórico editado no painel com o peso antigo passa a usar o corrigido.
+- **Histórico (uso offline opcional):** os scripts `scripts/import-base-sof.mjs` e `scripts/fix-base-sof-tons.mjs` podem gerar `netlify/lib/initial-sof.json` localmente (ignorado pelo Git via `.gitignore`); o painel em produção opera com os SOFs salvos no Firestore sem depender de arquivos `initial-*.json` versionados.
 - **SOFs novos:** botão **Enviar SOF** (qualquer pessoa logada, por enquanto). O Excel é lido no navegador (`public/sof-core.js`), nos modelos Rev04 e Revisão 03: o painel acha a tabela pelos nomes das colunas (Date, From, To, Stoppages…), repete a data nas linhas do mesmo dia, ignora "Period Total" e põe a madrugada listada depois da noite no dia seguinte. Atracação, início e término vêm do quadro de eventos (Made all fast, Commenced/Completed). Antes de salvar dá para corrigir navio, carga, operação, volume e horários. Reenviar o SOF do mesmo navio substitui o anterior; um SOF enviado também substitui o mesmo navio do histórico.
 - **Desatracação, berço e cliente:** da planilha de navios, pelo nome do navio e pela atracação mais próxima (até 5 dias). Sem o navio na planilha, vale o que estiver no SOF ou na Base SOF (marcado com * na lista).
 - **Padrões (`netlify/lib/sof-standards.json`):** lista de motivos padrão de paralisação, cada um com um responsável fixo (Terminal, Navio, Cliente, Chuva, Porto, Outros ou Carga). Cada descrição conhecida aponta para um motivo, e o motivo define o responsável, sem exceção; o texto original da ocorrência é mantido. O mesmo arquivo padroniza nomes de navios (sem operação, carga, mês ou "MV"; o nome antigo continua valendo para achar o navio na planilha de navios), remove escalas duplicadas e corrige berços, clientes e cargas. Descrição nova, fora da lista, segue o dicionário de responsáveis abaixo.
@@ -52,7 +50,7 @@ Os indicadores Operacional e Ocupação vêm dos Statement of Facts (SOF), não 
 - **Padronizar (só administrador):** lista todas as descrições da base com o motivo atual, das que têm mais horas para as que têm menos. Trocar o motivo (uma a uma ou várias de uma vez) vale para todas as ocorrências daquela descrição, inclusive as já salvas, e marca a descrição como conferida. Também é onde se cria motivo novo (no envio do SOF, o administrador também pode criar). O que é mudado no painel fica em `sofConfig/standards` e é aplicado por cima do arquivo de padrões.
 - **Página do navio:** clique num navio da lista. Mostra os dados do navio, os números principais, a linha do tempo por responsável (dentro da estadia, com aviso para ocorrência com data fora dela), as horas por responsável e por motivo, todas as ocorrências e o histórico de alterações.
 - **Edição (só administrador):** botão Editar na página do navio. Muda os dados do navio e as ocorrências (incluir, tirar, horário, duração, descrição, motivo). Motivo trocado numa ocorrência vale só para ela (`reasonFixed`); para todas as da mesma descrição, use Padronizar. Berço, cliente, atracação e desatracação editados passam a valer mais que a planilha de navios (`locked`). Navio do histórico editado vira uma cópia no Firestore (`sofVessels/edit_<id>`, com `replaces`); "Desfazer edições" apaga a cópia e o original volta. Cada gravação entra em `changes` (quem, quando e o que mudou).
-- **Espelho no Google Planilhas (só consulta):** abas Sobre, Navios, Ocorrências e Motivos, reescritas pela função agendada `sof-mirror-scheduled` (a cada 10 minutos, só quando a base mudou, e uma vez por dia para trazer a desatracação da planilha de navios). Toda gravação na Base SOF marca o espelho como desatualizado (`sofConfig/mirror`). Usa a conta de serviço do Firebase (`FIREBASE_SERVICE_ACCOUNT_JSON`): a planilha precisa estar compartilhada com o e-mail dela como Editor e a Google Sheets API ativada no mesmo projeto do Google Cloud. ID padrão no código (`netlify/lib/sof-mirror.mjs`), trocável por `TPS_SOF_MIRROR_SHEET`. O botão "Google Planilhas" abre a planilha; se a cópia falhar, o motivo aparece no painel para o administrador.
+- **Espelho no Google Planilhas (opcional):** quando `TPS_SOF_MIRROR_SHEET` estiver configurado, `sof-mirror-scheduled` reescreve as abas Sobre, Navios, Ocorrências e Motivos usando a conta de serviço (`FIREBASE_SERVICE_ACCOUNT_JSON`). Se a variável não estiver configurada, a rotina é ignorada silenciosamente.
 - **Responsáveis:** cada descrição (sem números, pontuação e palavras como "not worked due to") guarda quantas vezes recebeu cada responsável. Com 90% ou mais para o mesmo, ele é aplicado sozinho; histórico dividido pede confirmação; descrição nova pede escolha. "Loading/Discharging…" vira Carga e "Rain" vira Chuva. A coluna Responsibility do modelo antigo, quando preenchida, vale. As escolhas de cada SOF salvo entram no dicionário (Firestore, `sofConfig/dictionary`); o botão **Responsáveis** mostra o dicionário e permite fixar um responsável.
 - **Cálculos (como na Base SOF):** o tempo de cada responsável é a soma das durações das ocorrências, proporcional ao tempo de operação (início → término). Prancha bruta = volume ÷ tempo de operação; líquida = volume ÷ tempo operando (Cargo); Triunfo = volume ÷ (Cargo + Terminal). Ocupação de berço = tempo atracado ÷ tempo do período, por berço, sem contar duas vezes navios ao mesmo tempo. Mês pela data de início da operação.
 - **Exportar Excel:** baixa a base inteira (histórico + SOFs enviados, já com desatracação/berço/cliente da planilha de navios) em quatro abas: Navios (tempos por responsável e pranchas), Ocorrências (uma linha por evento, com o motivo padrão), Motivos (horas e ocorrências de cada motivo) e Dicionário. As colunas calculadas saem como fórmulas do Excel (tempos, horas por responsável via SOMASES nas Ocorrências, pranchas, fim da ocorrência e totais do dicionário), já com os valores do painel. Dados de `/api/sof/exportar`; o arquivo é montado no navegador.
@@ -243,28 +241,28 @@ Com o Node.js 22 instalado, na pasta do projeto:
 
 ## Antes de publicar
 
-`FIREBASE_SERVICE_ACCOUNT_JSON` é **obrigatório para o login e para a aba Atividades**. Para o resto do painel ele só serve como reserva, caso o Google esteja indisponível. A variável `TPS_IMPORT_PIN` não é mais usada e pode ser apagada no Netlify.
+`FIREBASE_SERVICE_ACCOUNT_JSON` é **obrigatório** para o login, para a reserva no Firestore e para a leitura autenticada de todas as planilhas no Google (somente leitura: `spreadsheets.readonly` e `drive.readonly`). Também precisam estar definidas no Netlify as variáveis das planilhas:
+
+- `TPS_SHEET_OPERATIONS`, `TPS_SHEET_DISCHARGE`, `TPS_SHEET_PRODUCAO_OUTRAS`, `TPS_SHEET_PRODUCAO_POTASSIO`, `TPS_SHEET_TEAM`, `TPS_SHEET_PURCHASES` e (opcional) `TPS_SHEET_LINEUP`.
+- A variável `TPS_IMPORT_PIN` não é mais usada e pode ser apagada no Netlify.
 
 ## Publicação
 
 **Testes antes de publicar:** o Netlify roda `npm test` antes de cada publicação (`netlify.toml`). Se algum teste falhar, a publicação é cancelada e o site continua na versão anterior; o motivo aparece no log da publicação no Netlify. O GitHub também roda os testes a cada envio (`.github/workflows/testes.yml`) e marca cada commit com ✓ ou ✗.
 
-**Não use Netlify Drop (arrastar e soltar) para esta versão:** essa modalidade não executa build, e as funções que conectam o Firestore não seriam publicadas. O ZIP é o código-fonte completo, não um ZIP para arrastar diretamente na página.
-
-Para manter o mesmo endereço do site, use uma destas opções:
-
-- **Git (recomendado):** extraia o ZIP, coloque seu conteúdo em um repositório privado no GitHub, conecte esse repositório ao projeto Netlify existente e configure `public` como diretório de publicação. O arquivo `netlify.toml` já declara a pasta das funções. O Netlify instalará `firebase-admin` e publicará a função `api` em cada implantação.
-- **Netlify CLI:** instale o Node.js 22 (com npm), extraia o ZIP e abra um terminal na pasta extraída. Execute `npm install`, `npm install -g netlify-cli`, `netlify login`, `netlify link` (escolha o site Netlify já criado) e `netlify deploy --prod`. O `netlify.toml` informa as pastas corretas; não envie apenas `public/`.
+**Não use Netlify Drop (arrastar e soltar) para esta versão:** essa modalidade não executa build, e as funções que conectam o Firestore e as planilhas autenticadas não seriam publicadas.
 
 Após publicar, entre no painel e abra no mesmo navegador (com login):
 
 - `https://SEU-SITE.netlify.app/api/data`
 - `https://SEU-SITE.netlify.app/api/discharge`
+- `https://SEU-SITE.netlify.app/api/equipe`
+- `https://SEU-SITE.netlify.app/api/compras`
 
-Ambos devem retornar JSON (sem login, respondem 401). No JSON de `/api/data` e `/api/discharge`, o campo `"origin"` deve ser `"google-sheets"`. Se aparecer `"fallback"`, o campo `"fallbackReason"` explica o motivo (geralmente o compartilhamento da planilha). A produção continua consultando as duas planilhas Google próprias dela.
+Todos devem retornar JSON (sem login, respondem 401). O campo `"origin"` deve ser `"google-sheets"`. Se aparecer `"fallback"`, o campo `"fallbackReason"` explica o motivo (por exemplo, falta de compartilhamento da planilha com a conta de serviço ou API desativada no Google Cloud).
 
 ## Segurança
 
-Os dados do painel só saem do servidor para quem está logado e tem o acesso da tela (ver **Login e acessos**). As páginas (HTML, CSS e JavaScript) continuam públicas, mas sem dados. Atenção: qualquer pessoa com o link das planilhas no Google continua conseguindo abri-las; o login do painel não muda o compartilhamento das planilhas.
+Os dados do painel só saem do servidor para quem está logado e tem o acesso da tela (ver **Login e acessos**). As planilhas no Google Drive devem permanecer **privadas** (sem compartilhamento público "Qualquer pessoa com o link"), acessíveis apenas pelas pessoas autorizadas no Drive e pela conta de serviço do painel configurada como **Leitor**.
 
-O segredo da conta de serviço fica exclusivamente nas variáveis do Netlify. Nunca adicione esse valor ao ZIP, ao JavaScript do navegador ou ao Git. Se alguém obtiver acesso a ele, revogue a chave da conta de serviço no Firebase.
+O segredo da conta de serviço e os IDs das planilhas ficam exclusivamente nas variáveis de ambiente do Netlify. Nunca adicione esses valores ao JavaScript do navegador ou ao Git. Se alguém obtiver acesso à chave da conta de serviço, revogue-a no Google Cloud / Firebase.

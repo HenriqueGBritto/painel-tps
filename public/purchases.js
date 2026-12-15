@@ -297,6 +297,6 @@
     setFilter: applyFilter,
     /** Depois do botão "Atualizar dados": lê de novo e redesenha. */
     reload: () => load(true),
-    getMeta: () => state.data ? { origin: state.data.origin, generatedAt: state.data.generatedAt, files: state.data.files, changeLog: [] } : null
+    getMeta: () => state.data ? { origin: state.data.origin, fallbackReason: state.data.fallbackReason, generatedAt: state.data.generatedAt, files: state.data.files, changeLog: [] } : null
   };
 })();

@@ -1,6 +1,6 @@
 /* Service Worker do Painel TPS: cache apenas do shell estático e fontes.
    Chamadas /api/*, JSONs dinâmicos (changelog, tábuas de maré) e xlsx.full.min.js vão direto à rede. */
-const CACHE_VERSION = "v2.3.0";
+const CACHE_VERSION = "v2.4.0";
 const CACHE_NAME = `painel-tps-shell-${CACHE_VERSION}`;
 
 const SHELL_ASSETS = [

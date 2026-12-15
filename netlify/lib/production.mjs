@@ -1,14 +1,20 @@
 /* Leitura e processamento das planilhas de Produção ("outras" e "potassio") no servidor.
-   Em produção usa a Google Sheets API com a conta de serviço; sem ela ou se falhar, usa downloadWorkbook (.xlsx).
+   Usa exclusivamente a Google Sheets API com conta de serviço (escopo somente leitura).
    O resultado já processado é guardado no Netlify Blobs (snapshots.mjs, kind = "production"). */
-import { XLSX } from "./parsers.mjs";
-import { serviceAccount } from "./google-auth.mjs";
-import { googleToken } from "./google-auth.mjs";
+import { serviceAccount, cachedGoogleToken, READONLY_SCOPE } from "./google-auth.mjs";
+import { sheetId, googleApiError } from "./sheets-api.mjs";
 
-export const PRODUCTION_WORKBOOKS = {
-  outras: "1KDStqZVY5vBG4LwByytYa2QSyNcjg9KQJXlV1rN43PU",
-  potassio: "12itSxDBxOiB9c-IsgN9lA0Xcyls0DgsLQ6cFeGugJ30"
+export const PRODUCTION_ENV = {
+  outras: "TPS_SHEET_PRODUCAO_OUTRAS",
+  potassio: "TPS_SHEET_PRODUCAO_POTASSIO"
 };
+
+export function productionWorkbookIds(env = process.env) {
+  return {
+    outras: sheetId(env[PRODUCTION_ENV.outras]) || null,
+    potassio: sheetId(env[PRODUCTION_ENV.potassio]) || null
+  };
+}
 
 const PRODUCTION_MIN_YEAR = 2026;
 const SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets";
@@ -222,24 +228,24 @@ export function parseProductionSheet(csv, expectedVessel, now = Date.now()) {
   };
 }
 
-async function readProductionViaApi(id, { account, fetchImpl, now, timeout = 25000 }) {
-  const authHeader = `Bearer ${await googleToken(account, fetchImpl, now)}`;
-  const metaResponse = await fetchImpl(`${SHEETS_API}/${id}?fields=sheets.properties(sheetId,title)`, {
+async function readProductionViaApi(id, { account, fetchImpl, now, timeout = 25000, label = "" }) {
+  const authHeader = `Bearer ${await cachedGoogleToken(account, { fetchImpl, now, scope: READONLY_SCOPE })}`;
+  const metaResponse = await fetchImpl(`${SHEETS_API}/${encodeURIComponent(id)}?fields=sheets.properties(sheetId,title)`, {
     headers: { Authorization: authHeader }, signal: AbortSignal.timeout(timeout)
   });
-  const metaBody = await metaResponse.json().catch(() => ({}));
-  if (!metaResponse.ok) throw new Error(`API ${metaResponse.status}`);
+  const metaBody = await metaResponse.json?.().catch(() => ({})) || {};
+  if (!metaResponse.ok) throw googleApiError(metaResponse, metaBody, { account, label });
   const sheets = (metaBody.sheets || [])
     .map(item => item?.properties)
     .filter(prop => prop?.title && !/^LINEUP$/i.test(prop.title));
   if (!sheets.length) return { sheets: [], rowsByTitle: {} };
   const params = new URLSearchParams({ majorDimension: "ROWS", valueRenderOption: "FORMATTED_VALUE" });
   sheets.forEach(s => params.append("ranges", `'${s.title.replace(/'/g, "''")}'`));
-  const valuesResponse = await fetchImpl(`${SHEETS_API}/${id}/values:batchGet?${params}`, {
+  const valuesResponse = await fetchImpl(`${SHEETS_API}/${encodeURIComponent(id)}/values:batchGet?${params}`, {
     headers: { Authorization: authHeader }, signal: AbortSignal.timeout(timeout)
   });
-  const valuesBody = await valuesResponse.json().catch(() => ({}));
-  if (!valuesResponse.ok) throw new Error(`API ${valuesResponse.status}`);
+  const valuesBody = await valuesResponse.json?.().catch(() => ({})) || {};
+  if (!valuesResponse.ok) throw googleApiError(valuesResponse, valuesBody, { account, label });
   const valueRanges = valuesBody.valueRanges || [];
   const rowsByTitle = {};
   sheets.forEach((s, index) => {
@@ -248,32 +254,21 @@ async function readProductionViaApi(id, { account, fetchImpl, now, timeout = 250
   return { sheets, rowsByTitle };
 }
 
-export async function loadProductionDataset({ fetcher = fetch, downloadWorkbook, now = Date.now } = {}) {
+export async function loadProductionDataset({ fetcher = fetch, now = Date.now, env = process.env } = {}) {
   const current = now();
-  const account = serviceAccount();
+  const account = serviceAccount(env);
+  if (!account) throw new Error("Conta de serviço não configurada (FIREBASE_SERVICE_ACCOUNT_JSON).");
+  const ids = productionWorkbookIds(env);
+  const labels = {
+    outras: "Produção (outras cargas)",
+    potassio: "Produção (potássio)"
+  };
   const data = {}, sourceUrls = {}, errors = {};
-  const results = await Promise.all(Object.entries(PRODUCTION_WORKBOOKS).map(async ([sourceKind, id]) => {
-    let sheetsMeta = null, rowsByTitle = null;
-    if (account) {
-      try {
-        const apiResult = await readProductionViaApi(id, { account, fetchImpl: fetcher, now: current });
-        sheetsMeta = apiResult.sheets;
-        rowsByTitle = apiResult.rowsByTitle;
-      } catch (error) {
-        console.log(`API de Produção falhou para ${sourceKind} (${error.message}); tentando .xlsx.`);
-      }
-    }
-    if (!rowsByTitle) {
-      const bytes = await downloadWorkbook(id, fetcher, ["sheets", "drive"]);
-      const workbook = XLSX.read(bytes, { type: "array" });
-      sheetsMeta = workbook.SheetNames
-        .filter(name => !/^LINEUP$/i.test(name))
-        .map(title => ({ title, sheetId: workbook.Sheets[title]?.["!id"] }));
-      rowsByTitle = Object.fromEntries(sheetsMeta.map(s => [
-        s.title,
-        parseProductionCsv(XLSX.utils.sheet_to_csv(workbook.Sheets[s.title], { raw: false }))
-      ]));
-    }
+  const entries = Object.entries(ids);
+  const results = await Promise.all(entries.map(async ([sourceKind, id]) => {
+    const label = labels[sourceKind] || sourceKind;
+    if (!id) throw new Error(`Planilha de ${label} não configurada: defina ${PRODUCTION_ENV[sourceKind]} no Netlify.`);
+    const { sheets: sheetsMeta, rowsByTitle } = await readProductionViaApi(id, { account, fetchImpl: fetcher, now: current, label });
     const localData = {}, localUrls = {}, localErrors = {};
     for (const { title: sheetName, sheetId: gid } of sheetsMeta) {
       const rows = rowsByTitle[sheetName] || [];
@@ -291,10 +286,11 @@ export async function loadProductionDataset({ fetcher = fetch, downloadWorkbook,
     return { sourceKind, data: localData, urls: localUrls, errors: localErrors };
   }).map(promise => promise.catch(error => ({ error }))));
 
-  Object.entries(PRODUCTION_WORKBOOKS).forEach(([sourceKind], index) => {
+  entries.forEach(([sourceKind], index) => {
+    const label = labels[sourceKind] || sourceKind;
     const result = results[index];
     if (result.error) {
-      errors[sourceKind] = `Não foi possível consultar a planilha de ${sourceKind === "potassio" ? "potássio" : "outras cargas"}.`;
+      errors[sourceKind] = `${label}: ${result.error.message}`;
       return;
     }
     Object.assign(data, result.data);
@@ -302,9 +298,13 @@ export async function loadProductionDataset({ fetcher = fetch, downloadWorkbook,
     Object.assign(errors, result.errors);
   });
 
+  if (Object.keys(data).length === 0 && Object.keys(errors).length > 0) {
+    throw new Error(Object.values(errors).join(" "));
+  }
+
   return {
     generatedAt: new Date(current).toISOString(),
-    origin: account ? "google-sheets-api" : "google-sheets",
+    origin: "google-sheets-api",
     data,
     sourceUrls,
     errors

@@ -1,7 +1,7 @@
 const MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 const MONTHS_FULL = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 
-const state = { records: [], activeRecords: [], years: new Set(), months: new Set(), chartPoints: [], gusaRecords: [], gusaActiveRecords: [], gusaYear: null, lineupRecords: [], lineupDisplayRecords: [], tideDays: null, tidePeaks: [], tideYears: [], tideAttemptedYears: new Set(), menu: "indicadores", indicator: "operacional", lineupView: "planejamento", teamView: "resumo", gusaMonths: new Set(), activeDrawer: null, dataUpdatedAt: null, ready: false, dataLoaded: false, access: {} };
+const state = { records: [], activeRecords: [], years: new Set(), months: new Set(), chartPoints: [], gusaRecords: [], gusaActiveRecords: [], gusaYear: null, lineupRecords: [], lineupDisplayRecords: [], lineupWarning: "", tideDays: null, tidePeaks: [], tideYears: [], tideAttemptedYears: new Set(), tideAvailableYears: null, menu: "indicadores", indicator: "operacional", lineupView: "planejamento", teamView: "resumo", gusaMonths: new Set(), activeDrawer: null, dataUpdatedAt: null, ready: false, dataLoaded: false, access: {} };
 const fmtInt = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
 const fmtOne = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const fmtTwo = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -506,7 +506,8 @@ function renderLineup(){
   state.lineupDisplayRecords=scheduled;
   const berths=[...new Set(scheduled.map(item=>item.berth))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
   $("lineupSummary").textContent=`${scheduled.length} ${scheduled.length===1?"navio":"navios"} · ${berths.length} ${berths.length===1?"berço":"berços"} · ${fmtDate.format(start)} a ${fmtDate.format(new Date(end-1))}`;
-  if(!scheduled.length){$("lineupGantt").innerHTML='<div class="empty">Nenhum navio com janela planejada neste período. Ajuste a data ou o número de dias.</div>';return}
+  if(!scheduled.length){$("lineupGantt").innerHTML=state.lineupWarning?`<div class="empty">${escapeHtml(state.lineupWarning)}</div>`:'<div class="empty">Nenhum navio com janela planejada neste período. Ajuste a data ou o número de dias.</div>';return}
+  const warningBanner=state.lineupWarning?`<p class="chart-insight">${escapeHtml(state.lineupWarning)}</p>`:"";
   const minWidth=Math.max(580,days*58);
   const ticks=Array.from({length:days},(_,i)=>{const day=new Date(start);day.setDate(day.getDate()+i);return `<span class="lineup-day" style="left:${i/days*100}%;width:${100/days}%" title="${fmtDate.format(day)}">${lineupShortDate(day)}</span>`}).join("");
   const now=Date.now(),todayLine=now>=start&&now<end?`<div class="lineup-today" style="left:${(now-start)/span*100}%" title="Agora"></div>`:"";
@@ -527,7 +528,7 @@ function renderLineup(){
     return `<div class="lineup-row"><div class="lineup-berth">${escapeHtml(berth)}</div><div class="lineup-track" style="height:${Math.max(54,laneEnds.length*42+12)}px;--day-width:${100/days}%">${todayLine}${bars}</div></div>`;
   }).join("");
   $("lineupGantt").style.minWidth=`${minWidth+170}px`;
-  $("lineupGantt").innerHTML=`<div class="lineup-axis"><div class="lineup-axis-label">BERÇO</div><div class="lineup-axis-days">${ticks}${todayLine}</div></div>${rows}`;
+  $("lineupGantt").innerHTML=`${warningBanner}<div class="lineup-axis"><div class="lineup-axis-label">BERÇO</div><div class="lineup-axis-days">${ticks}${todayLine}</div></div>${rows}`;
 }
 
 /* ---------- Tábua de maré ---------- */
@@ -553,8 +554,19 @@ window.dashboardTideDetail=tideDetail;
 function tideCandidateYears(referenceDate=new Date()){
   return [...new Set([2026,referenceDate.getFullYear()-1,referenceDate.getFullYear(),referenceDate.getFullYear()+1].filter(year=>year>=2026))].sort((a,b)=>a-b);
 }
+async function loadTideIndex(){
+  try{
+    const response=await fetch("/tides-index.json");
+    if(!response?.ok)return null;
+    const payload=await response.json();
+    const years=(payload?.years||[]).filter(year=>Number.isInteger(year)&&year>=2026).sort((a,b)=>a-b);
+    state.tideAvailableYears=new Set(years);
+    return years;
+  }catch{return null}
+}
 async function loadTideYear(year){
   if(!Number.isInteger(year)||year<2026||state.tideAttemptedYears.has(year))return false;
+  if(state.tideAvailableYears&&!state.tideAvailableYears.has(year))return false;
   state.tideAttemptedYears.add(year);
   try{
     const response=await fetch(`/tides-${year}.json`);
@@ -583,7 +595,9 @@ function syncTideBounds(){
 async function setupTides(){
   $("tideDate")?.addEventListener("change",renderTides);
   const today=new Date();
-  await Promise.all(tideCandidateYears(today).map(loadTideYear));
+  const indexed=await loadTideIndex();
+  const years=indexed?.length?indexed:tideCandidateYears(today);
+  await Promise.all(years.map(loadTideYear));
   const bounds=syncTideBounds();
   if(!bounds){$("tideStatus").textContent="Não foi possível carregar a tábua de maré.";$("tideDays").innerHTML="";return}
   const todayKey=lineupDateInput(today);
@@ -776,7 +790,7 @@ window.addEventListener("popstate",()=>applyUrl(location.search));
 async function reloadOperationsAndIndicators(){
   const jobs=[];
   if(state.access.operations){
-    jobs.push(fetch("/api/data",{cache:"no-store"}).then(r=>{if(!r.ok)throw new Error("Falha ao ler navios.");return r.json()}).then(loadOperations));
+    jobs.push(fetch("/api/data",{cache:"no-store"}).then(async r=>{const body=await r.json().catch(()=>({}));if(!r.ok)throw new Error(body.error||"Falha ao ler navios.");return body}).then(loadOperations));
   }
   if(state.access.discharge&&window.dischargePanel?.load){
     jobs.push(window.dischargePanel.load(true));
@@ -830,7 +844,7 @@ function changesBaseHtml(title,meta,current){
   if(!meta)return `<section class="changes-base"><h3>${title}${tag}</h3><p class="changes-read">Lendo a planilha…</p></section>`;
   const files=(meta.files||[]).map(file=>`<li>${file.url?`<a href="${escapeHtml(file.url)}" target="_blank" rel="noopener">${escapeHtml(file.name)}</a>`:escapeHtml(file.name)}</li>`).join("");
   const head=`<h3>${title}${tag}</h3>${files?`<ul class="changes-files" aria-label="Arquivos lidos">${files}</ul>`:""}`;
-  if(meta.origin==="fallback")return `<section class="changes-base">${head}<p class="changes-note">A planilha não pôde ser lida agora (${escapeHtml(meta.fallbackReason||"motivo não informado")}). O painel mostra a última base salva.</p></section>`;
+  if(meta.origin==="fallback"){const savedAt=brDateTime(meta.generatedAt);return `<section class="changes-base">${head}<p class="changes-note">A planilha não pôde ser lida agora (${escapeHtml(meta.fallbackReason||"motivo não informado")}). O painel mostra os dados em cache${savedAt?` de ${savedAt}`:""}.</p></section>`}
   const log=Array.isArray(meta.changeLog)?meta.changeLog:[];
   const read=`<p class="changes-read">Última leitura: ${brDateTime(meta.generatedAt)}</p>`;
   if(!log.length)return `<section class="changes-base">${head}${read}<p class="changes-note">Ainda não há alterações registradas. O registro compara cada leitura com a anterior e começa a aparecer aqui a partir da próxima leitura que encontrar diferença.</p></section>`;
@@ -869,6 +883,7 @@ function renderDataSeal(){
   if(state.menu==="compras"){
     const meta=window.purchasesPanel?.getMeta();
     if(!meta){seal.dataset.level="loading";seal.textContent="Lendo o Controle de RMS…";seal.title="";return}
+    if(meta.origin==="fallback"){const savedAt=brDateTime(meta.generatedAt);seal.dataset.level="critical";seal.textContent=`Controle de RMS · dados em cache${savedAt?` (${savedAt})`:""}`;seal.title=`Não foi possível ler o Controle de RMS no Google agora (${meta.fallbackReason||"motivo não informado"}). Exibindo dados em cache.`;return}
     seal.dataset.level="ok";seal.textContent=`Controle de RMS · lido em ${brDateTime(meta.generatedAt)}`;
     seal.title="Horário em que o painel leu o Controle de RMS (a cada 6 horas ou pelo botão Atualizar dados).";
     return;
@@ -876,6 +891,7 @@ function renderDataSeal(){
   if(state.menu==="equipe"){
     const meta=window.teamPanel?.getMeta();
     if(!meta){seal.dataset.level="loading";seal.textContent="Lendo a planilha da equipe…";seal.title="";return}
+    if(meta.origin==="fallback"){const savedAt=brDateTime(meta.generatedAt);seal.dataset.level="critical";seal.textContent=`Planilha da equipe · dados em cache${savedAt?` (${savedAt})`:""}`;seal.title=`Não foi possível ler a planilha da equipe no Google agora (${meta.fallbackReason||"motivo não informado"}). Exibindo dados em cache.`;return}
     seal.dataset.level="ok";seal.textContent=`Planilha da equipe · lida em ${brDateTime(meta.generatedAt)}`;
     seal.title="Horário em que o painel leu a planilha da equipe (1 vez por dia ou pelo botão Atualizar dados). Clique para ver o que mudou.";
     return;
@@ -1331,7 +1347,7 @@ async function init(){
   state.access=can;applyAccess();
   if(!TpsUrlState.VIEWS.some(canView)){showNoAccess();return}
   setupExecutiveSummary();setupGlobalSearch();
-  const operations=can.operations?fetch("/api/data").then(response=>{if(!response.ok)throw new Error("Não foi possível carregar a base operacional.");return response.json()}):null;
+  const operations=can.operations?fetch("/api/data").then(async response=>{const body=await response.json().catch(()=>({}));if(!response.ok)return{__error:new Error(body.error||"Não foi possível carregar a base operacional.")};return{payload:body}},error=>({__error:error})):null;
   if(can.discharge)window.dischargePanel?.setup();
   urlState.applying=true;setupNavigation();
   if(can.lineup)await setupTides();
@@ -1339,14 +1355,16 @@ async function init(){
   if(operations)$("lineupGantt").innerHTML='<div class="empty">Lendo a planilha de navios…</div>';
   $("monthlyChart").addEventListener("mousemove",handleChartMove);$("monthlyChart").addEventListener("mouseleave",()=>$("chartTooltip").style.opacity=0);$("monthlyChart").addEventListener("click",handleChartClick);$("closeDrawer").addEventListener("click",closeDrawer);$("drawerBackdrop").addEventListener("click",closeDrawer);document.addEventListener("keydown",e=>{if(e.key==="Escape")closeDrawer()});window.addEventListener("resize",()=>{clearTimeout(window.__resize);window.__resize=setTimeout(()=>{if(state.dataLoaded)render()},120)});
   state.ready=true;urlState.applying=false;applyUrl(location.search);
-  if(operations)operations.then(loadOperations).catch(error=>{
+  const showOperationsError=error=>{
+    const seal=$("updatedAt");if(seal){seal.dataset.level="critical";seal.textContent="Planilha de navios indisponível";seal.title=error.message;}
     const message=`<div class="empty"><strong>Não foi possível ler a planilha de navios.</strong><p>${escapeHtml(error.message)} Recarregue a página em alguns minutos.</p></div>`;
     $("lineupGantt").innerHTML=message;$("generalTitle").insertAdjacentHTML("afterend",message);
-  });
+  };
+  if(operations)operations.then(({payload,__error})=>{if(__error)showOperationsError(__error);else loadOperations(payload);}).catch(showOperationsError);
 }
 /** Planilha de navios chegou: monta filtros, lineup e indicadores e reaplica a visão da URL (anos e meses). */
 function loadOperations(payload){
-  state.records=payload.records;state.activeRecords=payload.activeRecords||[];state.gusaActiveRecords=payload.gusaActiveRecords||[];state.lineupRecords=payload.lineupRecords||[];state.dataUpdatedAt=payload.generatedAt||null;
+  state.records=payload.records;state.activeRecords=payload.activeRecords||[];state.gusaActiveRecords=payload.gusaActiveRecords||[];state.lineupRecords=payload.lineupRecords||[];state.lineupWarning=payload.lineupWarning||"";state.dataUpdatedAt=payload.generatedAt||null;
   const today=new Date();
   const completedGusa=(payload.gusaRecords||[]).filter(r=>parseDate(r.departure)<=today);
   const gusaYears=[...new Set([...completedGusa,...state.gusaActiveRecords].map(r=>r.year).filter(Number.isInteger))].sort((a,b)=>a-b);

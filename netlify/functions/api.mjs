@@ -1,23 +1,20 @@
 // As planilhas registram horários de Brasília sem fuso; a leitura precisa usar o mesmo fuso do navegador.
 process.env.TZ = "America/Sao_Paulo";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { firestore } from "../lib/firebase.mjs";
 import { loadDataset } from "../lib/dataset.mjs";
-import { downloadWorkbook, sourceFiles } from "../lib/sheets.mjs";
-import { loadForServing, requestRefresh, FREQUENT_KINDS } from "../lib/snapshots.mjs";
+import { sourceFiles } from "../lib/sheets.mjs";
+import { loadForServing, requestRefresh, readSnapshot, readLastError, isSnapshotStale, FREQUENT_KINDS } from "../lib/snapshots.mjs";
 import { authorize, denied, ACTIONS } from "../lib/access.mjs";
 import { alertsFor } from "../lib/alerts.mjs";
 
 const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 const json = (value, status = 200, extra = {}) => new Response(JSON.stringify(value), { status, headers: { ...headers, ...extra, "Content-Type": "application/json; charset=utf-8" } });
-// As bases vêm da cópia guardada no Netlify Blobs (leitura rápida); sem cache no CDN,
-// para o botão "Atualizar dados" aparecer para todos logo em seguida.
-const productionWorkbooks = {
-  outras: "1KDStqZVY5vBG4LwByytYa2QSyNcjg9KQJXlV1rN43PU",
-  potassio: "12itSxDBxOiB9c-IsgN9lA0Xcyls0DgsLQ6cFeGugJ30"
-};
-const seed = kind => JSON.parse(readFileSync(fileURLToPath(new URL(`../lib/initial-${kind}.json`, import.meta.url)), "utf8"));
+
+let datasetReader = kind => loadDataset(firestore(), kind);
+/** Só para testes: troca a leitura de reserva do Firestore. */
+export function useFallbackReader(reader) {
+  datasetReader = reader || (kind => loadDataset(firestore(), kind));
+}
 
 function operationMonth(value) {
   if (typeof value !== "string") return null;
@@ -64,17 +61,6 @@ export function normalizeOperations(data) {
   return data;
 }
 
-async function productionWorkbook(url) {
-  const id = productionWorkbooks[url.searchParams.get("source")];
-  if (!id) return json({ error: "Fonte de produção inválida." }, 400);
-  try {
-    const bytes = await downloadWorkbook(id, fetch, ["sheets", "drive"]);
-    return new Response(bytes, { headers: { ...headers, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" } });
-  } catch {
-    return json({ error: "Não foi possível consultar esta planilha agora." }, 502);
-  }
-}
-
 /* Data do último registro de cada base: mostra se a planilha está sendo alimentada.
    Navios: atracação ou início de operação mais recente (datas futuras, provável digitação, são ignoradas).
    Descarga: último dia com descarga FINALIZADO. */
@@ -95,17 +81,30 @@ export function dischargeLastRecord(data) {
 
 const withLastRecord = (kind, data) => ({ ...data, files: sourceFiles(kind), lastRecordAt: kind === "operations" ? operationsLastRecord(data) : dischargeLastRecord(data) });
 
-/* Se o Google estiver fora do ar ou o link mudar de permissão, o painel continua
-   abrindo com a última base salva (Firestore ou cópia inicial) e mostra um aviso. */
+/* Se o Google estiver fora do ar ou faltar permissão, o painel entrega a última base salva no Firestore com aviso. */
 async function fallbackDataset(kind, error) {
   let data = null;
-  try { data = await loadDataset(firestore(), kind); } catch { /* Firestore opcional */ }
-  data ||= seed(kind);
+  try { data = await datasetReader(kind); } catch { /* Firestore opcional */ }
+  if (!data) return null;
   return { ...data, origin: "fallback", fallbackReason: error.message };
 }
 
-/* Aba Equipe: dados da planilha da equipe (somente leitura), pelo ponto único de permissão.
-   Sem cópia de reserva: se o Google falhar e não houver cópia guardada, a página mostra o erro. */
+/* Leitura só do que já está guardado (Netlify Blobs ou Firestore) para não disparar requisições no /api/alertas. */
+async function readCachedForAlerts(kind) {
+  let snapshot = await readSnapshot(kind);
+  let fromFirestore = false;
+  if (!snapshot) {
+    try { snapshot = await datasetReader(kind); fromFirestore = Boolean(snapshot); } catch { snapshot = null; }
+  }
+  if (!snapshot) return null;
+  const lastError = await readLastError(kind).catch(() => null);
+  if (lastError && Date.parse(lastError.at || 0) >= Date.parse(snapshot.generatedAt || 0) && (fromFirestore || isSnapshotStale(kind, snapshot))) {
+    return { ...snapshot, origin: "fallback", fallbackReason: lastError.message };
+  }
+  return snapshot;
+}
+
+/* Aba Equipe: dados da planilha da equipe (somente leitura), com reserva no Firestore se o Google falhar. */
 async function teamData(request) {
   const access = await authorize(request, ACTIONS.readTeam);
   if (!access.allowed) return denied(access, headers);
@@ -113,6 +112,8 @@ async function teamData(request) {
     return json({ ...(await loadForServing("team")), files: sourceFiles("team") });
   } catch (error) {
     console.error("Falha ao ler a planilha da equipe no Google:", error);
+    const cached = await fallbackDataset("team", error);
+    if (cached) return json({ ...cached, files: sourceFiles("team") });
     return json({ error: `Não foi possível ler a planilha da equipe: ${error.message}` }, 502);
   }
 }
@@ -121,10 +122,6 @@ export default async function handler(request) {
   const url = new URL(request.url);
   const path = url.pathname;
   // Todas as rotas exigem login (ponto único: netlify/lib/access.mjs).
-  if (request.method === "GET" && path === "/api/production-workbook") {
-    const access = await authorize(request, ACTIONS.readProduction);
-    return access.allowed ? productionWorkbook(url) : denied(access, headers);
-  }
   if (request.method === "GET" && (path === "/api/data" || path === "/api/discharge")) {
     const kind = path === "/api/data" ? "operations" : "discharge";
     const access = await authorize(request, kind === "operations" ? ACTIONS.readOperations : ACTIONS.readDischarge);
@@ -134,7 +131,9 @@ export default async function handler(request) {
       return json(finish(await loadForServing(kind)));
     } catch (error) {
       console.error(`Falha ao ler a planilha (${kind}) no Google:`, error);
-      return json(finish(await fallbackDataset(kind, error)));
+      const cached = await fallbackDataset(kind, error);
+      if (cached) return json(finish(cached));
+      return json({ error: `Não foi possível ler a planilha (${kind}): ${error.message}` }, 502);
     }
   }
   if (request.method === "POST" && path === "/api/refresh") {
@@ -178,16 +177,23 @@ export default async function handler(request) {
       return json({ ...(await loadForServing("purchases")), files: sourceFiles("purchases") });
     } catch (error) {
       console.error("Falha ao ler o Controle de RMS no Google:", error);
+      const cached = await fallbackDataset("purchases", error);
+      if (cached) return json({ ...cached, files: sourceFiles("purchases") });
       return json({ error: `Não foi possível ler o Controle de RMS: ${error.message}` }, 502);
     }
   }
   if (request.method === "GET" && path === "/api/alertas") {
     const access = await authorize(request, ACTIONS.readAlerts);
     if (!access.allowed) return denied(access, headers);
-    const alerts = await alertsFor(access.user, { readOperations: () => loadForServing("operations"), readDischarge: () => loadForServing("discharge") });
+    const alerts = await alertsFor(access.user, {
+      readOperations: () => readCachedForAlerts("operations"),
+      readDischarge: () => readCachedForAlerts("discharge"),
+      readPurchases: () => readCachedForAlerts("purchases"),
+      readTeam: () => readCachedForAlerts("team")
+    });
     return json({ alerts, checkedAt: new Date().toISOString() });
   }
   return json({ error: "Rota não encontrada." }, 404);
 }
 
-export const config = { path: ["/api/data", "/api/discharge", "/api/production-workbook", "/api/producao", "/api/refresh", "/api/equipe", "/api/alertas", "/api/compras"] };
+export const config = { path: ["/api/data", "/api/discharge", "/api/producao", "/api/refresh", "/api/equipe", "/api/alertas", "/api/compras"] };

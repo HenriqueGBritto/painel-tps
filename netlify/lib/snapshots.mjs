@@ -1,13 +1,15 @@
-/* Última leitura das planilhas, guardada no Netlify Blobs.
-   - Quem abre o painel recebe essa cópia na hora, sem esperar o download do Drive.
-   - A função agendada (refresh-scheduled.mjs) relê navios, indicadores e compras a cada 6 horas e a equipe 1 vez por dia.
+/* Última leitura das planilhas, guardada no Netlify Blobs e replicada no Firestore como reserva.
+   - Quem abre o painel recebe essa cópia na hora, sem esperar a consulta ao Google.
+   - A função agendada (refresh-scheduled.mjs) relê navios, indicadores, compras e produção a cada 6 horas e a equipe 1 vez por dia.
    - O botão "Atualizar dados" relê na hora, com intervalo mínimo entre leituras.
    Fora do Netlify (testes e servidor local) usa um armazenamento em memória. */
 import { getStore } from "@netlify/blobs";
 import { loadSheet } from "./sheets.mjs";
 import { withChangeLog } from "./changes.mjs";
+import { firestore } from "./firebase.mjs";
+import { saveDataset } from "./dataset.mjs";
 
-/* Sempre uma leitura nova do Drive (sem o cache curto em memória de sheets.mjs). */
+/* Sempre uma leitura nova do Google (sem o cache curto em memória de sheets.mjs). */
 const freshSheet = kind => loadSheet(kind, { force: true });
 
 export const KINDS = ["operations", "discharge", "team", "purchases", "production"];
@@ -31,8 +33,11 @@ const memoryStore = {
 };
 
 let override = null;
+let backupOverride = undefined; // undefined = padrão; null = desabilitado; fn = mock de teste
 /** Só para testes: troca o armazenamento. */
 export function useStore(store) { override = store; }
+/** Só para testes: troca ou desabilita a gravação da reserva no Firestore. */
+export function useBackup(fn) { backupOverride = fn; }
 export function clearMemoryStore() { memory.clear(); }
 
 function store() {
@@ -46,23 +51,51 @@ function store() {
 }
 
 const ageOf = (snapshot, now) => now - Date.parse(snapshot?.generatedAt || 0);
+export const isSnapshotStale = (kind, snapshot, now = Date.now()) => !snapshot || ageOf(snapshot, now) >= maxAgeOf(kind);
 
 export async function readSnapshot(kind) {
   return store().get(`snapshot-${kind}`);
 }
 
-/** Guarda a leitura nova com o histórico do que mudou desde a cópia anterior (changes.mjs). */
+export async function readLastError(kind) {
+  return store().get(`error-${kind}`);
+}
+
+async function persistBackup(kind, snapshot) {
+  if (backupOverride === null) return;
+  if (typeof backupOverride === "function") {
+    try { await backupOverride(kind, snapshot); }
+    catch (error) { console.error(`Falha ao salvar cópia de reserva no Firestore (${kind}):`, error); }
+    return;
+  }
+  if (override) return;
+  if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON || process.env.TPS_AUTH_MEMORY === "1" || process.env.TPS_ACTIVITIES_MEMORY === "1") return;
+  try {
+    await saveDataset(firestore(), kind, snapshot);
+  } catch (error) {
+    console.error(`Falha ao salvar cópia de reserva no Firestore (${kind}):`, error);
+  }
+}
+
+/** Guarda a leitura nova com o histórico do que mudou desde a cópia anterior (changes.mjs) e replica no Firestore. */
 async function saveSnapshot(kind, data, previous) {
   const snapshot = withChangeLog(kind, previous, data);
   await store().setJSON(`snapshot-${kind}`, snapshot);
+  await store().setJSON(`error-${kind}`, null).catch(() => {});
+  await persistBackup(kind, snapshot);
   return snapshot;
 }
 
 /** Lê as planilhas pedidas no Google e guarda o resultado. Uma falha não apaga a cópia anterior. */
 export async function refreshKinds(kinds = KINDS, { loader = freshSheet, now = Date.now } = {}) {
   const results = await Promise.allSettled(kinds.map(async kind => {
-    const [data, previous] = await Promise.all([loader(kind), readSnapshot(kind)]);
-    return saveSnapshot(kind, data, previous);
+    try {
+      const [data, previous] = await Promise.all([loader(kind), readSnapshot(kind)]);
+      return await saveSnapshot(kind, data, previous);
+    } catch (error) {
+      await store().setJSON(`error-${kind}`, { at: new Date(now()).toISOString(), message: error?.message || "Falha na leitura." }).catch(() => {});
+      throw error;
+    }
   }));
   return Object.fromEntries(kinds.map((kind, index) => [kind, results[index].status === "fulfilled"
     ? { ok: true, generatedAt: results[index].value.generatedAt }
@@ -85,7 +118,7 @@ export async function requestRefresh({ loader = freshSheet, now = Date.now, kind
   if (lock && current - Date.parse(lock.at) < LOCK_MS) return { status: "running" };
   await store().setJSON("refresh-lock", { at: new Date(current).toISOString() });
   try {
-    const results = await refreshKinds(kinds, { loader });
+    const results = await refreshKinds(kinds, { loader, now });
     const failed = Object.values(results).some(result => !result.ok);
     return { status: failed ? "partial" : "refreshed", results };
   } finally {
@@ -95,7 +128,8 @@ export async function requestRefresh({ loader = freshSheet, now = Date.now, kind
 
 /**
  * Dados para servir ao painel: a cópia guardada; sem cópia (primeiro uso) ou com cópia
- * muito antiga, lê a planilha na hora e guarda. Se a leitura falhar, a cópia antiga vale.
+ * muito antiga, lê a planilha na hora e guarda. Se a releitura falhar, a cópia antiga volta
+ * marcada como "fallback" para o painel avisar que os dados podem estar defasados.
  */
 export async function loadForServing(kind, { loader = freshSheet, now = Date.now } = {}) {
   const snapshot = await readSnapshot(kind);
@@ -103,7 +137,8 @@ export async function loadForServing(kind, { loader = freshSheet, now = Date.now
   try {
     return await saveSnapshot(kind, await loader(kind), snapshot);
   } catch (error) {
-    if (snapshot) return snapshot;
+    await store().setJSON(`error-${kind}`, { at: new Date(now()).toISOString(), message: error?.message || "Falha na leitura." }).catch(() => {});
+    if (snapshot) return { ...snapshot, origin: "fallback", fallbackReason: error?.message || "Falha ao ler a planilha." };
     throw error;
   }
 }

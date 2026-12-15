@@ -2,19 +2,18 @@
    Cada gravação na Base SOF marca o espelho como desatualizado (sofConfig/mirror); a função agendada
    sof-mirror-scheduled reescreve a planilha quando há mudança (ou uma vez por dia, para a desatracação da planilha de navios).
    Acesso: a mesma conta de serviço do Firebase (FIREBASE_SERVICE_ACCOUNT_JSON), com a planilha compartilhada
-   com o e-mail dela como Editor e a Google Sheets API ativada no projeto. ID trocável por TPS_SOF_MIRROR_SHEET. */
-import { googleToken } from "./google-auth.mjs";
+   com o e-mail dela como Editor e a Google Sheets API ativada no projeto. ID configurado por TPS_SOF_MIRROR_SHEET. */
+import { googleToken as baseGoogleToken, WRITE_SCOPE } from "./google-auth.mjs";
 import { loadForServing } from "./snapshots.mjs";
 import { sheetId } from "./sheets.mjs";
 import * as sof from "./sof.mjs";
 
 const S = sof.Sof;
-export const MIRROR_DEFAULT_ID = "1DruBQd_txJOhWfLY51O1mEQnyqcV29tLS4CuUyYou1w";
 const DOC = "mirror";
 const DAY = 86400000;
 const API = "https://sheets.googleapis.com/v4/spreadsheets";
 
-export const mirrorId = (env = process.env) => sheetId(env.TPS_SOF_MIRROR_SHEET) || MIRROR_DEFAULT_ID;
+export const mirrorId = (env = process.env) => sheetId(env.TPS_SOF_MIRROR_SHEET) || null;
 
 /** Marca o espelho como desatualizado; a função agendada reescreve na próxima rodada. */
 export async function markMirrorDirty(store) {
@@ -71,7 +70,7 @@ export function mirrorTabs(vessels, reasons, now = new Date()) {
 
 /* ---------- Google ---------- */
 
-export { googleToken };
+export const googleToken = (account, fetchImpl = fetch, now = Date.now()) => baseGoogleToken(account, fetchImpl, now, WRITE_SCOPE);
 
 async function call(fetchImpl, token, url, method = "GET", payload) {
   const response = await fetchImpl(url, { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: payload ? JSON.stringify(payload) : undefined });
@@ -120,6 +119,8 @@ async function operationRecords() {
 
 /** Reescreve o espelho se estiver desatualizado (force: sempre). Devolve o que fez. */
 export async function syncMirror(store, { force = false, env = process.env, fetchImpl = fetch } = {}) {
+  const targetId = mirrorId(env);
+  if (!targetId) return { skipped: true, reason: "espelho não configurado (TPS_SOF_MIRROR_SHEET)" };
   const saved = (await store.get(sof.CONFIG, DOC)) || {};
   if (!force && !mirrorDue(saved)) return { skipped: true };
   const raw = env.FIREBASE_SERVICE_ACCOUNT_JSON;
@@ -129,7 +130,7 @@ export async function syncMirror(store, { force = false, env = process.env, fetc
     const std = await sof.standardsOf(store);
     const [vessels, records] = await Promise.all([sof.allVessels(store, std), operationRecords()]);
     const tabs = mirrorTabs(vessels.map(v => sof.enrich(v, records)), std.reasons, started);
-    await writeMirror(mirrorId(env), tabs, await googleToken(JSON.parse(raw), fetchImpl), fetchImpl);
+    await writeMirror(targetId, tabs, await googleToken(JSON.parse(raw), fetchImpl), fetchImpl);
     await store.set(sof.CONFIG, DOC, { ...saved, syncedAt: started.toISOString(), error: "", vessels: vessels.length });
     return { ok: true, vessels: vessels.length };
   } catch (error) {

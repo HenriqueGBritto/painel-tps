@@ -7,8 +7,30 @@ import { normalizeOperations, operationsLastRecord, dischargeLastRecord } from "
 import "../public/metrics.js";
 
 const M = globalThis.TpsMetrics;
-const seed = name => JSON.parse(readFileSync(new URL(`../netlify/lib/initial-${name}.json`, import.meta.url), "utf8"));
-const operations = normalizeOperations(seed("operations"));
+const fixtureOperations = () => ({
+  source: "teste",
+  records: [
+    { id: "1", vessel: "NAVIO A", year: 2024, month: 3, berth: "B1", berthStart: "2024-03-01T11:00:00.000Z", berthEnd: "2024-03-04T13:00:00.000Z", operationStart: "2024-03-01T12:00:00.000Z", operationEnd: "2024-03-04T12:00:00.000Z", cargo: "FERRO GUSA", tons: 30000, productivity: 9500 },
+    { id: "2", vessel: "NAVIO B", year: 2025, month: 3, berth: "B2", berthStart: "2025-03-02T03:00:00.000Z", berthEnd: "2025-03-04T15:00:00.000Z", operationStart: "2025-03-02T04:00:00.000Z", operationEnd: "2025-03-04T14:00:00.000Z", cargo: "POTÁSSIO", tons: 40000, productivity: 16000 },
+    { id: "3", vessel: "NAVIO C", year: 2025, month: 8, berth: "B1", berthStart: "2025-08-10T03:00:00.000Z", berthEnd: "2025-08-12T03:00:00.000Z", operationStart: "2025-08-10T04:00:00.000Z", operationEnd: "2025-08-12T02:00:00.000Z", cargo: "TRIGO", tons: 18000, productivity: 0 },
+    { id: "4", vessel: "NAVIO D", year: 2026, month: 1, berth: "B1", berthStart: "2026-01-05T03:00:00.000Z", berthEnd: "2026-01-08T03:00:00.000Z", operationStart: "2026-01-05T04:00:00.000Z", operationEnd: "2026-01-08T02:00:00.000Z", cargo: "FERRO GUSA", tons: 25000, productivity: 8500 },
+    { id: "5", vessel: "NAVIO E", year: 2026, month: 2, berth: "B2", berthStart: "2026-02-10T03:00:00.000Z", berthEnd: "2026-02-13T03:00:00.000Z", operationStart: "2026-02-10T04:00:00.000Z", operationEnd: "2026-02-13T02:00:00.000Z", cargo: "POTÁSSIO", tons: 35000, productivity: 11500 },
+    { id: "6", vessel: "NAVIO F", year: 2026, month: 9, berth: "B1", berthStart: "2026-09-18T03:00:00.000Z", berthEnd: "2026-09-21T03:00:00.000Z", operationStart: "2026-09-18T04:00:00.000Z", operationEnd: "2026-09-21T02:00:00.000Z", cargo: "SAL", tons: 22000, productivity: 7500 }
+  ],
+  activeRecords: [
+    { id: "7", vessel: "NAVIO ATIVO", year: 2026, month: 9, berth: "B2", berthStart: "2026-09-25T10:00:00.000Z", operationStart: "2026-09-25T12:00:00.000Z", cargo: "FERRO GUSA", partialTons: 4000 }
+  ],
+  gusaRecords: [],
+  gusaActiveRecords: [],
+  lineupRecords: []
+});
+const fixtureDischarge = () => ({
+  dischargeDays: [
+    { date: "2026-09-28", tons: 6000, wagons: 80, records: 4 },
+    { date: "2026-09-30", tons: 7500, wagons: 95, records: 5 }
+  ]
+});
+const operations = normalizeOperations(fixtureOperations());
 const records = operations.records;
 const set = (...values) => new Set(values);
 
@@ -37,10 +59,9 @@ test("KPIs extraídos para metrics.js dão exatamente o mesmo resultado de app.j
   }
 });
 
-test("KPIs da base embutida (valores de referência)", () => {
+test("KPIs da base (valores de referência)", () => {
   const all = M.kpis(records, set(), set());
   assert.equal(all.vessels, records.length);
-  assert.ok(all.vessels > 300);
   const y2025 = M.kpis(records, set(2025), set());
   const sum2025 = records.filter(r => r.year === 2025).reduce((s, r) => s + r.tons, 0);
   assert.equal(y2025.tons, sum2025);
@@ -100,10 +121,12 @@ test("variação percentual e sentido", () => {
   assert.equal(M.kpiVariation("vessels", { vessels: 0 }, { vessels: 3 }).direction, "down");
 });
 
-test("selo: em dia, em alerta depois de 7 dias e crítico na reserva", () => {
+test("selo: em dia, em alerta depois de 7 dias, data em leitura de dia anterior e crítico na reserva", () => {
   const now = new Date("2026-10-13T17:32:00Z");
   const ok = M.freshness({ origin: "google-sheets", lastRecordAt: "2026-10-12", generatedAt: "2026-10-13T17:32:00Z" }, now);
   assert.deepEqual([ok.level, ok.text, ok.ageDays], ["ok", "Dados até 12/10/2026 · lidos às 14:32", 1]);
+  const prevRead = M.freshness({ origin: "google-sheets", lastRecordAt: "2026-10-12", generatedAt: "2026-10-11T17:32:00Z" }, now);
+  assert.equal(prevRead.text, "Dados até 12/10/2026 · lidos em 11/10 às 14:32", "leitura de outro dia mostra data além da hora");
   assert.equal(M.freshness({ origin: "google-sheets", lastRecordAt: "2026-10-06" }, now).level, "ok", "7 dias ainda está em dia");
   const old = M.freshness({ origin: "google-sheets", lastRecordAt: "2026-10-05T02:00:00.000Z" }, now);
   assert.deepEqual([old.level, old.ageDays, old.text], ["warning", 9, "Dados até 04/10/2026"], "horário em UTC vira o dia de Brasília");
@@ -124,7 +147,7 @@ test("API informa a data do último registro de cada base", () => {
   const expected = Math.max(...[...records, ...operations.activeRecords].flatMap(r => [r.berthStart, r.operationStart]).map(v => Date.parse(v || "")).filter(Number.isFinite));
   assert.equal(last, new Date(expected).toISOString());
   assert.equal(operationsLastRecord({ records: [{ berthStart: "2030-01-01T00:00:00Z" }, { berthStart: "2026-10-01T10:00:00Z" }] }, Date.parse("2026-10-13T00:00:00Z")), "2026-10-01T10:00:00.000Z", "data futura é ignorada");
-  assert.equal(dischargeLastRecord(seed("discharge")), seed("discharge").dischargeDays.map(d => d.date).sort().at(-1));
+  assert.equal(dischargeLastRecord(fixtureDischarge()), "2026-09-30");
   assert.equal(dischargeLastRecord({}), null);
 });
 

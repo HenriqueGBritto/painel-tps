@@ -50,4 +50,12 @@ test("grava os blocos antes de publicar a referência e lê a versão ativa", as
   const result = await saveDataset(db, "operations", data);
   assert.ok(result.chunkCount > 1);
   assert.deepEqual(await loadDataset(db, "operations"), data);
+
+  const teamData = { generatedAt: "2026-12-15T10:00:00.000Z", people: [{ id: "1", name: "Roger" }], absences: [], trainings: [] };
+  await saveDataset(db, "team", teamData);
+  assert.deepEqual(await loadDataset(db, "team"), teamData);
+
+  const purchasesData = { generatedAt: "2026-12-15T10:00:00.000Z", records: [{ rms: "101", total: 500 }], budget: { byType: {} } };
+  await saveDataset(db, "purchases", purchasesData);
+  assert.deepEqual(await loadDataset(db, "purchases"), purchasesData);
 });

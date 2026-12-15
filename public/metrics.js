@@ -140,9 +140,12 @@
     }
     const lastDay = lastRecordAt ? (/^\d{4}-\d{2}-\d{2}$/.test(lastRecordAt) ? lastRecordAt : isoDay(new Date(lastRecordAt))) : null;
     const read = generatedAt ? new Date(generatedAt) : null;
-    const readText = read && !Number.isNaN(read.getTime()) ? ` · lidos às ${brTime(read)}` : "";
+    const todayIso = isoDay(now);
+    const readText = read && !Number.isNaN(read.getTime())
+      ? (isoDay(read) === todayIso ? ` · lidos às ${brTime(read)}` : ` · lidos em ${brDate(isoDay(read)).slice(0, 5)} às ${brTime(read)}`)
+      : "";
     if (!lastDay) return { level: "warning", text: `Sem data de último registro${readText}`, ageDays: null };
-    const ageDays = dayNumber(isoDay(now)) - dayNumber(lastDay);
+    const ageDays = dayNumber(todayIso) - dayNumber(lastDay);
     return { level: ageDays > staleDays ? "warning" : "ok", text: `Dados até ${brDate(lastDay)}${readText}`, ageDays };
   }
 

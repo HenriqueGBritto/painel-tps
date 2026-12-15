@@ -58,8 +58,8 @@
 
   async function start() {
     const { user } = await window.TpsAuth.ready;
-    // Só há alertas de Indicadores e Lineup: sem nenhuma dessas telas, o sino nem aparece.
-    if (!["indicadores", "lineup"].some(key => user.permissions.includes(key))) return;
+    // Há alertas de Indicadores, Lineup, Compras e Equipe: sem nenhuma dessas telas, o sino nem aparece.
+    if (!["indicadores", "lineup", "compras", "equipe"].some(key => user.permissions.includes(key))) return;
     $("alertsWrap").hidden = false;
     $("alertsButton").addEventListener("click", () => toggle($("alertsPanel").hidden));
     $("alertsClose").addEventListener("click", () => { toggle(false); $("alertsButton").focus(); });

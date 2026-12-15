@@ -55,8 +55,9 @@ export default async function handler(request) {
   if (reading && route === "") {
     const [vessels, records] = await Promise.all([sof.allVessels(store), operations()]);
     const mirror = store ? (await store.get(sof.CONFIG, "mirror")) || {} : {};
+    const mId = mirrorId();
     return json({ vessels: vessels.map(v => sof.summaryOf(sof.enrich(v, records))), source: sof.seed().source, operationsAvailable: records.length > 0, canStandardize,
-      mirror: { url: `https://docs.google.com/spreadsheets/d/${mirrorId()}/edit`, syncedAt: mirror.syncedAt || null, ...(canStandardize ? { error: mirror.error || "" } : {}) } });
+      mirror: { url: mId ? `https://docs.google.com/spreadsheets/d/${mId}/edit` : "", syncedAt: mirror.syncedAt || null, ...(canStandardize ? { error: mirror.error || "" } : {}) } });
   }
   if (reading && route === "navio") {
     const id = url.searchParams.get("id");

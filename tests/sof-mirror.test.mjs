@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { generateKeyPairSync, createVerify } from "node:crypto";
 import { memoryStore } from "../netlify/lib/activities-store.mjs";
 import * as sof from "../netlify/lib/sof.mjs";
-import { mirrorTabs, mirrorDue, googleToken, writeMirror, syncMirror, markMirrorDirty, mirrorId, MIRROR_DEFAULT_ID } from "../netlify/lib/sof-mirror.mjs";
+import { mirrorTabs, mirrorDue, googleToken, writeMirror, syncMirror, markMirrorDirty, mirrorId } from "../netlify/lib/sof-mirror.mjs";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const account = { client_email: "painel@projeto.iam.gserviceaccount.com", private_key: privateKey.export({ type: "pkcs8", format: "pem" }) };
@@ -48,7 +48,7 @@ test("espelho: reescreve quando houve gravação depois da última cópia ou pas
   assert.equal(mirrorDue({ syncedAt: "2026-11-05T11:00:00.000Z" }, now), false);
   assert.equal(mirrorDue({ syncedAt: "2026-11-05T11:00:00.000Z", dirtyAt: "2026-11-05T11:30:00.000Z" }, now), true);
   assert.equal(mirrorDue({ syncedAt: "2026-11-04T11:00:00.000Z" }, now), true);
-  assert.equal(mirrorId({}), MIRROR_DEFAULT_ID);
+  assert.equal(mirrorId({}), null);
   assert.equal(mirrorId({ TPS_SOF_MIRROR_SHEET: "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit" }), "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789");
 });
 
@@ -78,7 +78,8 @@ test("espelho: cria as abas que faltam, limpa e grava os valores; sem permissão
 test("espelho: sincronia marca a hora da cópia, pula sem mudança e guarda o erro", async () => {
   sof.useSeed({ source: "teste", vessels: [vessel()], dictionary: {} });
   const store = memoryStore();
-  const env = { FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify(account) };
+  const sheetEnv = { TPS_SOF_MIRROR_SHEET: "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789" };
+  const env = { ...sheetEnv, FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify(account) };
   const google = fakeGoogle();
   assert.deepEqual(await syncMirror(store, { env, fetchImpl: google.fetchImpl }), { ok: true, vessels: 1 });
   assert.ok((await store.get(sof.CONFIG, "mirror")).syncedAt);
@@ -89,6 +90,7 @@ test("espelho: sincronia marca a hora da cópia, pula sem mudança e guarda o er
   const result = await syncMirror(store, { env, fetchImpl: failing });
   assert.equal(result.ok, false);
   assert.match((await store.get(sof.CONFIG, "mirror")).error, /invalid_grant/);
-  assert.deepEqual(await syncMirror(store, { env: {}, fetchImpl: google.fetchImpl }), { skipped: true, reason: "sem conta de serviço" });
+  assert.deepEqual(await syncMirror(store, { env: sheetEnv, fetchImpl: google.fetchImpl }), { skipped: true, reason: "sem conta de serviço" });
+  assert.deepEqual(await syncMirror(store, { env: {}, fetchImpl: google.fetchImpl }), { skipped: true, reason: "espelho não configurado (TPS_SOF_MIRROR_SHEET)" });
   sof.useSeed(null);
 });

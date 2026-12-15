@@ -4,8 +4,7 @@
    A desatracação, o berço e o cliente vêm da planilha de navios sempre que o navio for encontrado nela.
    Padrões (sof-standards.json): cada descrição conhecida aponta para um motivo padrão, e o motivo define o responsável;
    nomes de navios, berços, clientes e cargas passam por um de-para. O texto original de cada ocorrência é mantido. */
-// Os JSON entram no pacote da função: ler o arquivo pelo caminho falhava no Netlify, onde import.meta.url aponta para a função.
-import initialSof from "./initial-sof.json" with { type: "json" };
+import { existsSync, readFileSync } from "node:fs";
 import standards from "./sof-standards.json" with { type: "json" };
 import "../../public/sof-core.js";
 
@@ -59,8 +58,12 @@ let seedCache = null;
 /** Histórico da Base SOF, com a chave de cada descrição já calculada e os nomes de navio padronizados. */
 export function seed() {
   if (seedCache) return seedCache;
-  const raw = initialSof;
-  return seedCache = { ...raw, vessels: raw.vessels.filter(v => !removedIds.has(v.id)).map(vessel => ({ ...renamed(vessel), events: vessel.events.map(e => expandEvent(e)) })) };
+  let raw = { source: "Base SOF", generatedAt: null, vessels: [], dictionary: {} };
+  try {
+    const path = new URL("./initial-sof.json", import.meta.url);
+    if (existsSync(path)) raw = JSON.parse(readFileSync(path, "utf8"));
+  } catch { /* snapshot inicial opcional fora do repositório */ }
+  return seedCache = { ...raw, vessels: (raw.vessels || []).filter(v => !removedIds.has(v.id)).map(vessel => ({ ...renamed(vessel), events: (vessel.events || []).map(e => expandEvent(e)) })) };
 }
 export function useSeed(value) { seedCache = value; }
 
