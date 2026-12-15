@@ -10,9 +10,18 @@ test("divide e recompõe dados UTF-8 sem ultrapassar o limite", () => {
   assert.ok(chunks.every(chunk => Buffer.byteLength(chunk, "utf8") <= 451));
 });
 
-test("rejeita estruturas sem as abas essenciais", () => {
+test("rejeita estruturas sem as abas essenciais e aceita gusaSource dinâmico", () => {
   assert.equal(validateOperations({ source: "navios.xlsm", records: [] }), false);
   assert.equal(validateDischarge({ source: "indicadores.xlsx", dischargeDays: [] }), false);
+  const base = {
+    source: "dados_navios.xlsx",
+    records: [{ vessel: "NAVIO A", year: 2027, tons: 10000 }],
+    activeRecords: [], gusaRecords: [], gusaActiveRecords: [], lineupRecords: []
+  };
+  assert.equal(validateOperations({ ...base, gusaSource: "BASE_GUSA_2026" }), true);
+  assert.equal(validateOperations({ ...base, gusaSource: "BASE_GUSA_2027" }), true);
+  assert.equal(validateOperations({ ...base, gusaSource: null }), true);
+  assert.equal(validateOperations({ ...base, gusaSource: "OUTRA_ABA" }), false);
 });
 
 test("grava os blocos antes de publicar a referência e lê a versão ativa", async () => {

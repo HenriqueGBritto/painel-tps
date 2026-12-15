@@ -170,3 +170,34 @@ test("cada base informa o nome e o link dos arquivos lidos", () => {
   const custom = sourceFiles("discharge", { TPS_SHEET_DISCHARGE: "https://drive.google.com/file/d/abcdefghijklmnopqrstuvwxyz/view" });
   assert.deepEqual(custom, [{ name: "Arquivo definido em TPS_SHEET_DISCHARGE", url: "https://docs.google.com/spreadsheets/d/abcdefghijklmnopqrstuvwxyz/edit" }]);
 });
+
+test("detecta abas anuais e BASE_GUSA_* dinamicamente (incluindo 2027 e sem quebrar se faltarem)", () => {
+  const d = (y, m, day, h = 0) => new Date(y, m - 1, day, h);
+  const yearSheet = rows => XLSX.utils.aoa_to_sheet([["NAVIO"], ...rows], { cellDates: true });
+  const wb2027 = operationsWorkbook();
+  XLSX.utils.book_append_sheet(wb2027, yearSheet([
+    ["NAVIO 2027", null, null, d(2027, 1, 5, 8), d(2027, 1, 7, 18), d(2027, 1, 5, 9), d(2027, 1, 7, 17), "B1", "DESCARGA", "CLIENTE", null, "GUSA", null, null, null, 0, 28000, 0]
+  ]), "2027");
+  XLSX.utils.book_append_sheet(wb2027, yearSheet([
+    ["NAVIO 2027", null, null, d(2027, 1, 5, 8), d(2027, 1, 7, 18), d(2027, 1, 5, 9), null, null, null, null, null, null, null, null, null, 28000, 0, 28000, 27950, 27900]
+  ]), "BASE_GUSA_2027");
+  XLSX.utils.book_append_sheet(wb2027, XLSX.utils.aoa_to_sheet([["IGNORADA"]]), "RESUMO");
+
+  const parsed2027 = parseSheet("operations", toBytes(wb2027));
+  assert.equal(parsed2027.records.length, 4);
+  assert.ok(parsed2027.records.some(r => r.vessel === "NAVIO 2027" && r.year === 2027 && r.tons === 28000));
+  assert.equal(parsed2027.gusaSource, "BASE_GUSA_2027");
+  assert.equal(parsed2027.gusaRecords.length, 2);
+  assert.ok(parsed2027.gusaRecords.some(r => r.vessel === "NAVIO 2027" && r.year === 2027));
+
+  const withoutGusa = operationsWorkbook();
+  delete withoutGusa.Sheets.BASE_GUSA_2026;
+  withoutGusa.SheetNames = withoutGusa.SheetNames.filter(name => name !== "BASE_GUSA_2026");
+  const parsedNoGusa = parseSheet("operations", toBytes(withoutGusa));
+  assert.equal(parsedNoGusa.gusaSource, null);
+  assert.deepEqual(parsedNoGusa.gusaRecords, []);
+
+  const withoutAnnual = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(withoutAnnual, XLSX.utils.aoa_to_sheet([["NAVIO", "X", "OPERAÇÃO", "CARGA", "PESO", "CLIENTE", "BERÇO", "AGENTE", "%", "INÍCIO", "FIM"]]), "LINEUP");
+  assert.throws(() => parseSheet("operations", toBytes(withoutAnnual)), /Abas obrigatórias ausentes: aba anual/);
+});

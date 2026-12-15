@@ -41,25 +41,40 @@ function sheetFromColumns(columns) {
   return { "!ref": XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: maxRow, c: maxCol } }), "!data": data };
 }
 
-/** plan: { aba: null (inteira) | [colunas, 0 = A] }. Todas as abas do plano no mesmo formato (inteiras ou por coluna). */
+function apiError(response, body) {
+  const reason = response.status === 403 ? "a planilha não está compartilhada com a conta de serviço do painel"
+    : response.status === 404 ? "planilha não encontrada (confira o ID)" : body.error?.message || response.status;
+  return new Error(`Google Planilhas (API): ${reason}.`);
+}
+
+/** plan: { aba: null (inteira) | [colunas, 0 = A] } ou predicado (aba) => boolean. */
 export async function readWorkbookViaApi(id, plan, { account, fetchImpl = fetch, now = Date.now(), timeout = 25000 } = {}) {
-  const tabs = Object.keys(plan);
-  const byColumn = tabs.some(tab => plan[tab]);
+  const started = Date.now();
+  const authHeader = `Bearer ${await token(account, fetchImpl, now)}`;
+  let resolved = plan;
+  if (typeof plan === "function") {
+    const metaResponse = await fetchImpl(`${API}/${id}?fields=sheets.properties.title`, {
+      headers: { Authorization: authHeader }, signal: AbortSignal.timeout(timeout)
+    });
+    const metaBody = await metaResponse.json().catch(() => ({}));
+    if (!metaResponse.ok) throw apiError(metaResponse, metaBody);
+    const matched = (metaBody.sheets || []).map(sheet => sheet?.properties?.title)
+      .filter(title => typeof title === "string" && plan(title));
+    if (!matched.length) throw new Error("Google Planilhas (API): nenhuma aba esperada foi encontrada.");
+    resolved = Object.fromEntries(matched.map(tab => [tab, null]));
+  }
+  const tabs = Object.keys(resolved);
+  const byColumn = tabs.some(tab => resolved[tab]);
   const ranges = byColumn
-    ? tabs.flatMap(tab => plan[tab].map(col => ({ tab, col, range: `${quoted(tab)}!${XLSX.utils.encode_col(col)}:${XLSX.utils.encode_col(col)}` })))
+    ? tabs.flatMap(tab => resolved[tab].map(col => ({ tab, col, range: `${quoted(tab)}!${XLSX.utils.encode_col(col)}:${XLSX.utils.encode_col(col)}` })))
     : tabs.map(tab => ({ tab, range: quoted(tab) }));
   const params = new URLSearchParams({ majorDimension: byColumn ? "COLUMNS" : "ROWS", valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER" });
   ranges.forEach(r => params.append("ranges", r.range));
-  const started = Date.now();
   const response = await fetchImpl(`${API}/${id}/values:batchGet?${params}`, {
-    headers: { Authorization: `Bearer ${await token(account, fetchImpl, now)}` }, signal: AbortSignal.timeout(timeout)
+    headers: { Authorization: authHeader }, signal: AbortSignal.timeout(timeout)
   });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const reason = response.status === 403 ? "a planilha não está compartilhada com a conta de serviço do painel"
-      : response.status === 404 ? "planilha não encontrada (confira o ID)" : body.error?.message || response.status;
-    throw new Error(`Google Planilhas (API): ${reason}.`);
-  }
+  if (!response.ok) throw apiError(response, body);
   const values = body.valueRanges || [];
   if (values.length !== ranges.length) throw new Error("Google Planilhas (API): resposta incompleta.");
   const Sheets = {};

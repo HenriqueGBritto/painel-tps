@@ -181,3 +181,31 @@ test("o que mudou na planilha da equipe: cadastro, ausências e treinamentos", (
   assert.equal(sections["Férias e ausências retiradas"].length, 1);
   assert.match(sections.Treinamentos[0], /situação realizado → faltou/);
 });
+
+test("datas em textos e férias usam ano corrente dinâmico e virada dezembro → janeiro", () => {
+  const currentYear = new Date().getFullYear();
+  assert.deepEqual(datesInText("DIAS 15 e 16/07"), [`${currentYear}-07-15`, `${currentYear}-07-16`]);
+  assert.deepEqual(datesInText("DIAS 15 e 16/07 - FOI PARA 15 e 16/07/2027"), ["2027-07-15", "2027-07-16"]);
+  assert.deepEqual(datesInText("30/12/2026 e 02/01"), ["2026-12-30", "2027-01-02"]);
+  assert.deepEqual(datesInText("30/12 e 02/01", 2026), ["2026-12-30", "2027-01-02"]);
+  assert.deepEqual(datesInText("28 e 29/12 - FOI PARA 04 e 05/01/2027"), ["2026-12-28", "2026-12-29", "2027-01-04", "2027-01-05"]);
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(cadastro), "Cadastro");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(listas), "Listas");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+    ["FÉRIAS DEZEMBRO 2026"],
+    ["Matrícula", "Nome", "Inicio", "Término", "Retorno"],
+    [1001, "ANA PAULA DE SOUZA", "20/12", "18/01", "19/01"],
+    [1004, "NETZER CARDEL SCHMIDT", "10/02/2026", "15/01/2026", "16/01/2026"],
+    ["FÉRIAS JANEIRO 2027"],
+    ["Matrícula", "Nome", "Inicio", "Término", "Retorno"],
+    [1006, "RODRIGO SANTOS ROCHA", "05/01", "24/01", "25/01"]
+  ]), "Férias");
+  const parsed = parseTeamWorkbook(wb);
+  const ana = parsed.absences.find(item => item.person.id === "1001");
+  assert.deepEqual([ana.start, ana.end, ana.returnDate], ["2026-12-20", "2027-01-18", "2027-01-19"]);
+  const rodrigo = parsed.absences.find(item => item.person.id === "1006");
+  assert.deepEqual([rodrigo.start, rodrigo.end, rodrigo.returnDate], ["2027-01-05", "2027-01-24", "2027-01-25"]);
+  assert.ok(parsed.report.some(item => /Término antes do início/.test(item.message) && item.text === "NETZER CARDEL SCHMIDT"));
+});

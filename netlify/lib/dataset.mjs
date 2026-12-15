@@ -49,7 +49,7 @@ export function validateOperations(data) {
     Array.isArray(data.gusaRecords) && data.gusaRecords.length <= 10000 &&
     Array.isArray(data.gusaActiveRecords) && data.gusaActiveRecords.length <= 1000 &&
     Array.isArray(data.lineupRecords) && data.lineupRecords.length <= 10000 &&
-    data.gusaSource === "BASE_GUSA_2026" &&
+    (data.gusaSource === null || (typeof data.gusaSource === "string" && /^BASE_GUSA_\d{4}$/.test(data.gusaSource))) &&
     data.records.every(row => typeof row.vessel === "string" && Number.isInteger(row.year) && Number.isFinite(row.tons));
 }
 

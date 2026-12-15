@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const productionFile = readFileSync(new URL("../public/production.js", import.meta.url), "utf8");
 const exportFile = readFileSync(new URL("../public/export.js", import.meta.url), "utf8");
-const source = productionFile.split("function productionStopsByDay")[0];
+const source = productionFile.split("function escapeProduction")[0];
 const context = vm.createContext({ window: {} });
 vm.runInContext(source, context);
 
@@ -80,4 +80,38 @@ test("usa somente a nomenclatura oficial das pranchas na Produção e na exporta
 test("exportação lista cada parada com início, término e duração", () => {
   assert.match(exportFile, /stop\.description[^\n]+startTime[^\n]+às[^\n]+endTime[^\n]+duration\(stop\.minutes\)/);
   assert.doesNotMatch(exportFile, /shiftStops\.slice\(/);
+});
+
+test("produção aceita 2026 em diante e trata virada de dezembro para janeiro", () => {
+  assert.equal(vm.runInContext("isSupportedProductionStart(new Date('2025-12-31T10:00:00-03:00'))", context), false);
+  assert.equal(vm.runInContext("isSupportedProductionStart(new Date('2026-12-31T23:00:00-03:00'))", context), true);
+  assert.equal(vm.runInContext("isSupportedProductionStart(new Date('2027-01-01T00:30:00-03:00'))", context), true);
+  assert.equal(vm.runInContext("isSupportedProductionStart(new Date('2028-05-10T10:00:00-03:00'))", context), true);
+  assert.equal(vm.runInContext("isSupportedProductionStart(null)", context), false);
+
+  context.startDec = new Date("2026-12-29T07:00:00-03:00");
+  assert.equal(vm.runInContext("productionPeriodEnd('31/dez', '19:00 às 01:00', startDec).toISOString()", context), "2027-01-01T04:00:00.000Z");
+  assert.equal(vm.runInContext("productionPeriodEnd('01/jan', '01:00 às 07:00', startDec).toISOString()", context), "2027-01-01T10:00:00.000Z");
+  assert.equal(vm.runInContext("productionPeriodEnd('02/jan', '07:00 às 13:00', startDec).toISOString()", context), "2027-01-02T16:00:00.000Z");
+  assert.equal(vm.runInContext("productionPeriodEnd('15/out', '07:00 às 13:00', 2026).toISOString()", context), "2026-10-15T16:00:00.000Z");
+
+  context.stopRows = [
+    ["Data", "Início", "Término", "Terno", "Descrição"],
+    ["31/dez", "22:00", "23:00", "1° / 1", "Chuva"],
+    ["", "00:30", "01:30", "1° / 1", "Virada de ano"],
+    ["01/jan", "08:00", "09:00", "1° / 1", "Aguardando carga"]
+  ];
+  const fromDate = Array.from(vm.runInContext("parseProductionStops(stopRows, new Date('2026-12-30T07:00:00-03:00')).map(s => s.startAt.toISOString())", context));
+  assert.deepEqual(fromDate, ["2027-01-01T01:00:00.000Z", "2027-01-01T03:30:00.000Z", "2027-01-01T11:00:00.000Z"]);
+  const fromYear = Array.from(vm.runInContext("parseProductionStops(stopRows, 2026).map(s => s.startAt.toISOString())", context));
+  assert.deepEqual(fromYear, ["2027-01-01T01:00:00.000Z", "2027-01-01T03:30:00.000Z", "2027-01-01T11:00:00.000Z"]);
+
+  const grouped = vm.runInContext(`productionStopsByDay([
+    { startAt: new Date("2026-12-31T22:00:00-03:00"), endAt: new Date("2026-12-31T23:00:00-03:00") },
+    { startAt: new Date("2027-01-01T08:00:00-03:00"), endAt: new Date("2027-01-01T09:00:00-03:00") }
+  ]).map(item => ({ day: item.day.replace(/\\./g, ""), minutes: item.minutes }))`, context);
+  assert.equal(grouped[0].minutes, 60);
+  assert.equal(grouped[1].minutes, 60);
+  assert.ok(grouped[0].day.startsWith("31/12"), `esperava 31/12 antes de 01/01, veio ${JSON.stringify(grouped)}`);
+  assert.ok(grouped[1].day.startsWith("01/01"), `esperava 01/01 em segundo, veio ${JSON.stringify(grouped)}`);
 });

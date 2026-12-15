@@ -38,18 +38,44 @@ function productionPlanTons(value) {
   const text = String(value ?? "").trim();
   return /^-?\d{1,3}(,\d{3})+$/.test(text) ? Number(text.replace(/,/g, "")) : productionTons(value);
 }
+const PRODUCTION_MIN_YEAR = 2026;
+function isProductionDate(value) {
+  return Object.prototype.toString.call(value) === "[object Date]" && !Number.isNaN(value.getTime());
+}
+function productionDateParts(date) {
+  if (!isProductionDate(date)) return null;
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Sao_Paulo", year: "numeric", month: "numeric", day: "numeric"
+  }).formatToParts(date).map(part => [part.type, Number(part.value)]));
+  return Number.isInteger(parts.year) && Number.isInteger(parts.month) && Number.isInteger(parts.day)
+    ? { year: parts.year, month: parts.month, day: parts.day } : null;
+}
+function isSupportedProductionStart(start) {
+  const parts = productionDateParts(start);
+  return Boolean(parts && parts.year >= PRODUCTION_MIN_YEAR);
+}
+function productionResolveYear(month, baseYear, baseMonth) {
+  if (!baseYear) return null;
+  if (!baseMonth) return baseYear;
+  if (baseMonth - month >= 6) return baseYear + 1;
+  if (month - baseMonth >= 6) return baseYear - 1;
+  return baseYear;
+}
 function productionStart(rows, heading) {
   const label = rows.slice(0, heading).flat().find(cell => /INÍCIO\s*:?\s*\d{1,2}\/\d{1,2}\/\d{4}/i.test(cell || ""));
   const match = label?.match(/INÍCIO\s*:?\s*(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/i);
   return match ? new Date(`${match[3]}-${match[2].padStart(2, "0")}-${match[1].padStart(2, "0")}T${(match[4] || "00").padStart(2, "0")}:${match[5] || "00"}:00-03:00`) : null;
 }
-function productionPeriodEnd(dateLabel, period, year) {
+function productionPeriodEnd(dateLabel, period, reference, startMonth = null) {
   const months = { jan: 1, fev: 2, feb: 2, mar: 3, abr: 4, apr: 4, mai: 5, may: 5, jun: 6, jul: 7, ago: 8, aug: 8, set: 9, sep: 9, out: 10, oct: 10, nov: 11, dez: 12, dec: 12 };
   const date = dateLabel.match(/^(\d{1,2})\/([a-zç]{3})\.?$/i);
   const hours = period.match(/^(\d{2}):00\s*(?:às|à)\s*(\d{2}):00/i);
-  if (!date || !hours || !months[date[2].toLowerCase()] || !year) return null;
+  const parts = isProductionDate(reference) ? productionDateParts(reference) : Number.isInteger(reference) ? { year: reference, month: startMonth } : null;
+  if (!date || !hours || !months[date[2].toLowerCase()] || !parts?.year) return null;
+  const month = months[date[2].toLowerCase()];
+  const year = productionResolveYear(month, parts.year, parts.month);
   const rollover = Number(hours[2]) <= Number(hours[1]) ? 1 : 0;
-  return new Date(Date.UTC(year, months[date[2].toLowerCase()] - 1, Number(date[1]) + rollover, Number(hours[2]) + 3));
+  return new Date(Date.UTC(year, month - 1, Number(date[1]) + rollover, Number(hours[2]) + 3));
 }
 function productionClockMinutes(value) {
   const match = String(value || "").trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
@@ -109,24 +135,36 @@ function productionTimeMetrics(data, rangeStart = data.start, rangeEnd = data.as
   return { totalMinutes, stoppedMinutes, productiveMinutes: totalMinutes - stoppedMinutes };
 }
 window.getProductionTimeMetrics = productionTimeMetrics;
-function parseProductionStops(rows, year) {
+function parseProductionStops(rows, reference = new Date().getFullYear()) {
   const headerIndex = rows.findIndex(row => /^Data$/i.test(row[0]?.trim() || "") && /^Início$/i.test(row[1]?.trim() || "") && /^Término$/i.test(row[2]?.trim() || "") && row.some(cell => /Descriç/i.test(cell || "")));
   if (headerIndex < 0) return [];
   const descriptionIndex = rows[headerIndex].findIndex(cell => /Descriç/i.test(cell || ""));
   const months = { jan: 0, fev: 1, feb: 1, mar: 2, abr: 3, apr: 3, mai: 4, may: 4, jun: 5, jul: 6, ago: 7, aug: 7, set: 8, sep: 8, out: 9, oct: 9, nov: 10, dez: 11, dec: 11 };
   const dateFormat = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", timeZone: "UTC" });
-  const stops = []; let currentDate = null, previousStart = null;
+  const refParts = isProductionDate(reference) ? productionDateParts(reference) : null;
+  const baseYear = refParts?.year || (Number.isInteger(reference) ? reference : new Date().getFullYear());
+  const baseMonth = refParts?.month ?? null;
+  const stops = []; let currentDate = null, previousStart = null, currentYear = baseYear, previousMonth = null;
   for (const row of rows.slice(headerIndex + 1)) {
     const dateMatch = String(row[0] || "").trim().match(/^(\d{1,2})\/([a-zç]{3})\.?$/i);
     if (dateMatch && months[dateMatch[2].toLowerCase()] !== undefined) {
-      currentDate = new Date(Date.UTC(year, months[dateMatch[2].toLowerCase()], Number(dateMatch[1])));
+      const monthIndex = months[dateMatch[2].toLowerCase()], month = monthIndex + 1;
+      currentYear = baseMonth !== null
+        ? productionResolveYear(month, baseYear, baseMonth)
+        : (previousMonth !== null && previousMonth - month >= 6 ? currentYear + 1 : currentYear);
+      previousMonth = month;
+      currentDate = new Date(Date.UTC(currentYear, monthIndex, Number(dateMatch[1])));
       previousStart = null;
     }
     const start = productionClockMinutes(row[1]);
     const end = productionClockMinutes(row[2]);
     const description = String(row[descriptionIndex] || "").trim();
     if (start === null || end === null || !description || !currentDate) continue;
-    if (!dateMatch && previousStart !== null && start < previousStart) currentDate = new Date(currentDate.getTime() + 86400000);
+    if (!dateMatch && previousStart !== null && start < previousStart) {
+      currentDate = new Date(currentDate.getTime() + 86400000);
+      currentYear = currentDate.getUTCFullYear();
+      previousMonth = currentDate.getUTCMonth() + 1;
+    }
     previousStart = start;
     const duration = (end - start + 1440) % 1440;
     if (!duration) continue;
@@ -150,7 +188,7 @@ function parseProductionStage(rows, heading, start, stage) {
     if (/^\d{1,2}\/[a-zç]{3}\.?$/i.test(first)) currentDate = first;
     const period = row[2]?.trim() || "";
     if (!currentDate || !/^\d{2}:00\s*(?:às|à)\s*\d{2}:00/i.test(period)) continue;
-    const end = productionPeriodEnd(currentDate, period, start?.getFullYear());
+    const end = productionPeriodEnd(currentDate, period, start);
     if (!end) continue;
     const from = new Date(end.getTime() - 6 * 3600000);
     const tons = productionTons(row[totalColumn]);
@@ -193,7 +231,7 @@ function parseProductionSheet(csv, expectedVessel) {
   const calculated = berth.calculated + (hasOffshore ? offshore.calculated : 0);
   const produced = berth.produced + (hasOffshore ? offshore.produced : 0);
   const lastShift = shifts.at(-1);
-  const stops = parseProductionStops(rows, start?.getFullYear() || 2026);
+  const stops = parseProductionStops(rows, start || new Date().getFullYear());
   const latestStopEnd = Math.max(0, ...stops.filter(stop => stop.endAt.getTime() <= Date.now()).map(stop => stop.endAt.getTime()));
   const lastCompletedPeriod = periods.filter(period => period.end.getTime() <= latestStopEnd).at(-1);
   const asOfEnd = lastShift?.end && (!lastCompletedPeriod || lastShift.end >= lastCompletedPeriod.end) ? lastShift.end : lastCompletedPeriod?.end || null;
@@ -301,14 +339,15 @@ function productionStopsByDay(stops) {
       const local = new Date(cursor - 3 * 3600000);
       const nextMidnight = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + 1, 3);
       const segmentEnd = Math.min(end, nextMidnight);
+      const isoKey = `${local.getUTCFullYear()}-${String(local.getUTCMonth() + 1).padStart(2, "0")}-${String(local.getUTCDate()).padStart(2, "0")}`;
       const day = productionDay.format(new Date(cursor));
-      if (!intervals.has(day)) intervals.set(day, []);
-      intervals.get(day).push([cursor, segmentEnd]);
+      if (!intervals.has(isoKey)) intervals.set(isoKey, { day, items: [] });
+      intervals.get(isoKey).items.push([cursor, segmentEnd]);
       cursor = segmentEnd;
     }
   }
-  return [...intervals].sort((a, b) => a[0].slice(3).localeCompare(b[0].slice(3)) || a[0].slice(0, 2).localeCompare(b[0].slice(0, 2)))
-    .map(([day, items]) => ({ day, minutes: Math.round(productionIntervalUnionMs(items) / 60000) }));
+  return [...intervals].sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([, { day, items }]) => ({ day, minutes: Math.round(productionIntervalUnionMs(items) / 60000) }));
 }
 function escapeProduction(value) {
   return String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
@@ -422,7 +461,7 @@ async function loadProduction(force = false) {
       for (const sheetName of workbook.SheetNames) {
         const rows = parseProductionCsv(XLSX.utils.sheet_to_csv(workbook.Sheets[sheetName], { raw: false }));
         const start = productionStart(rows, Math.min(rows.length, 12));
-        if (!start || new Intl.DateTimeFormat("en-US", { year: "numeric", timeZone: "America/Sao_Paulo" }).format(start) !== "2026") continue;
+        if (!isSupportedProductionStart(start)) continue;
         const key = `${sourceKind}:${sheetName}`;
         try {
           const vessel = rows[2]?.[0]?.trim() || sheetName.trim();
@@ -444,7 +483,10 @@ async function loadProduction(force = false) {
     productionState.fetchedAt = new Date().toISOString();
     productionState.lastFetch = Date.now();
     const failures = Object.keys(nextErrors).length;
-    status.textContent = `${Object.keys(nextData).length} navios de 2026 · ${failures ? `${failures} ${failures === 1 ? "erro de leitura" : "erros de leitura"} · ` : ""}Consulta em ${productionTime.format(new Date(productionState.fetchedAt))}. Use “Atualizar produção” para consultar novamente.`;
+    const count = Object.keys(nextData).length;
+    const years = [...new Set(Object.values(nextData).map(item => productionDateParts(item.start)?.year).filter(Boolean))].sort((a, b) => a - b);
+    const yearNote = years.length === 1 ? ` de ${years[0]}` : years.length > 1 ? ` (${years[0]}–${years.at(-1)})` : "";
+    status.textContent = `${count} navios${yearNote} · ${failures ? `${failures} ${failures === 1 ? "erro de leitura" : "erros de leitura"} · ` : ""}Consulta em ${productionTime.format(new Date(productionState.fetchedAt))}. Use “Atualizar produção” para consultar novamente.`;
   } catch {
     status.textContent = "Não foi possível atualizar agora. Os últimos dados consultados permanecem na tela; tente novamente.";
   } finally { productionState.loading = false; refresh.disabled = false; renderProduction(); }
