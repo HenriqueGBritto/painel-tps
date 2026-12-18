@@ -15,6 +15,7 @@ O painel lê as planilhas **direto do Google Drive / Google Planilhas usando aut
 | Produção (potássio) | `TPS_SHEET_PRODUCAO_POTASSIO` | Planilha de Produção — potássio | Aba Produção |
 | Equipe | `TPS_SHEET_TEAM` | Planilha da equipe TPS (`.xlsx` no Drive) | Aba Equipe (somente leitura) |
 | Compras | `TPS_SHEET_PURCHASES` | Controle de RMS (`.xlsx` no Drive) | Aba Compras |
+| Rodoviária | `GEPORT_LOGIN_URL`, `GEPORT_CLIENT_ID`, `GEPORT_CLIENT_SECRET`, `GEPORT_USER`, `GEPORT_PASS` | API OAuth2 do Geport (`/frentes/rodoviarias`, cache de 15 min + snapshot Firestore) | Aba Rodoviária |
 
 - Todas as planilhas devem ficar **privadas** (sem compartilhamento "Qualquer pessoa com o link") e compartilhadas apenas com o `client_email` da conta de serviço configurada em `FIREBASE_SERVICE_ACCOUNT_JSON` como **Leitor**.
 - No projeto do Google Cloud dessa conta de serviço, as APIs **Google Sheets API** e **Google Drive API** precisam estar ativadas.

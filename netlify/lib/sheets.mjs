@@ -9,6 +9,7 @@ import { parsePurchasesWorkbook } from "./purchases.mjs";
 import { sheetId, readWorkbookViaApi, downloadWorkbookViaDrive } from "./sheets-api.mjs";
 import { serviceAccount } from "./google-auth.mjs";
 import { loadProductionDataset } from "./production.mjs";
+import { loadRoadDataset } from "./geport.mjs";
 
 export { sheetId };
 
@@ -157,6 +158,13 @@ export async function loadSheet(kind, { fetcher = fetch, now = Date.now, force =
     if (!force && cached && now() - cached.at < CACHE_MS) return cached.data;
     const data = await loadProductionDataset({ fetcher, now, env });
     cache.set(kind, { id: "production", at: now(), data });
+    return data;
+  }
+  if (kind === "road") {
+    const cached = cache.get(kind);
+    if (!force && cached && now() - cached.at < CACHE_MS) return cached.data;
+    const data = await loadRoadDataset({ fetcher, now, env, ...(timeout ? { timeout } : {}) });
+    cache.set(kind, { id: "road", at: now(), data });
     return data;
   }
   const config = SHEETS[kind];

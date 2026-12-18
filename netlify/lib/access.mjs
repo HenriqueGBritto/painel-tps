@@ -18,7 +18,8 @@ export const ACTIONS = {
   sendSof: "sof:enviar",
   manageSofStandards: "sof:padronizar",
   editSof: "sof:editar",
-  readPurchases: "compras:ver"
+  readPurchases: "compras:ver",
+  readRoad: "rodoviaria:ver"
 };
 
 /** Acessos que liberam cada ação (basta ter um). Lista vazia = qualquer pessoa logada. */
@@ -40,7 +41,8 @@ export const REQUIRED = {
   [ACTIONS.manageSofStandards]: ["admin"],
   // Editar navio e ocorrências da Base SOF: só o administrador.
   [ACTIONS.editSof]: ["admin"],
-  [ACTIONS.readPurchases]: ["compras"]
+  [ACTIONS.readPurchases]: ["compras"],
+  [ACTIONS.readRoad]: ["rodoviaria"]
 };
 
 export function can(user, action) {

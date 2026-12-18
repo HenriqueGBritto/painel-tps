@@ -10,6 +10,7 @@
         "indicadores",
         "lineup",
         "producao",
+        "rodoviaria",
         "compras",
         "equipe",
         "admin"
@@ -24,7 +25,8 @@
       "permissions": [
         "indicadores",
         "lineup",
-        "producao"
+        "producao",
+        "rodoviaria"
       ],
       "mustChangePassword": false
     },

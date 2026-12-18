@@ -1,7 +1,7 @@
 (() => {
   const menu = document.getElementById('exportMenu');
   const status = document.getElementById('exportStatus');
-  const names = { inicio: 'Agora no Terminal', geral: 'Indicadores', descarga: 'Descarga', pesagem: 'Pesagem', lineup: 'Lineup', mares: 'Tábua de maré', producao: 'Produção', equipe: 'Equipe' };
+  const names = { inicio: 'Agora no Terminal', geral: 'Indicadores', descarga: 'Descarga', pesagem: 'Pesagem', lineup: 'Lineup', mares: 'Tábua de maré', producao: 'Produção', equipe: 'Equipe', rodoviaria: 'Rodoviária' };
   let busy = false;
   let statusTimer;
 
@@ -38,6 +38,11 @@
       const cargo = document.getElementById('productionCargo');
       const vessel = document.getElementById('productionVessel');
       return `${cargo.selectedOptions[0]?.textContent || 'Todas as cargas'} · ${vessel.selectedOptions[0]?.textContent || 'Todos os navios'}`;
+    }
+    if (section.id === 'rodoviaria') {
+      const f = window.roadPanel?.getFilter?.() || {};
+      const parts = [f.cargo, f.plate, f.operation, f.status].filter(Boolean);
+      return parts.length ? parts.join(' · ') : (document.getElementById('roadListCount')?.textContent || 'Programação Geport');
     }
     return '';
   }

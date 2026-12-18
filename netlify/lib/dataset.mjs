@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 const CHUNK_BYTES = 450_000;
-const KINDS = new Set(["operations", "discharge", "team", "purchases", "production"]);
+const KINDS = new Set(["operations", "discharge", "team", "purchases", "production", "road"]);
 
 export function splitText(text, maxBytes = CHUNK_BYTES) {
   if (typeof text !== "string" || maxBytes < 4) throw new Error("Dados inválidos para divisão.");

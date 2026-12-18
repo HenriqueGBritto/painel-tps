@@ -26,13 +26,14 @@ export const PERMISSIONS = {
   indicadores: "Indicadores",
   lineup: "Lineup",
   producao: "Produção",
+  rodoviaria: "Rodoviária",
   compras: "Compras",
   equipe: "Equipe (RH)",
   admin: "Administrador (gerencia os acessos)"
 };
 export const PRESETS = {
-  Assistente: ["indicadores", "lineup", "producao"],
-  "Gestão": ["indicadores", "lineup", "producao", "compras", "equipe"]
+  Assistente: ["indicadores", "lineup", "producao", "rodoviaria"],
+  "Gestão": ["indicadores", "lineup", "producao", "rodoviaria", "compras", "equipe"]
 };
 
 export class AuthError extends Error {
@@ -171,13 +172,15 @@ const publicUser = (uid, profile) => ({
 /**
  * Acessos novos entram nos perfis antigos uma vez só (versão do perfil):
  * v3 = "Compras" liberado para quem já tinha Indicadores (antes Compras seguia os Indicadores).
+ * v4 = "Rodoviária" liberado para quem já tinha Operação (Indicadores, Lineup ou Produção).
  */
-export const PROFILE_VERSION = 3;
+export const PROFILE_VERSION = 4;
 export function upgradeProfile(profile) {
   const version = profile?.profileVersion || 1;
   if (!profile || version >= PROFILE_VERSION) return null;
   const permissions = [...(profile.permissions || [])];
   if (version < 3 && permissions.includes("indicadores") && !permissions.includes("compras")) permissions.push("compras");
+  if (version < 4 && ["indicadores", "lineup", "producao"].some(key => permissions.includes(key)) && !permissions.includes("rodoviaria")) permissions.push("rodoviaria");
   return { ...profile, permissions, profileVersion: PROFILE_VERSION };
 }
 

@@ -1,0 +1,276 @@
+/* Aba Rodoviária (Geport): estritamente com tokens BrandBook em brand.css (sem cores literais fora dos tokens). */
+.road-panel .road-cache-banner {
+  margin: 0 0 var(--trl-space-3);
+  padding: 10px 14px;
+  border: 1px solid var(--trl-vermelho-40);
+  border-left: 4px solid var(--trl-vermelho);
+  border-radius: var(--trl-radius);
+  background: var(--trl-vermelho-15);
+  color: var(--trl-texto);
+  font-size: var(--trl-fs-small);
+}
+.road-panel .road-cache-banner[hidden] { display: none; }
+.road-panel .road-cache-banner strong { color: var(--trl-vermelho); }
+
+.road-panel .road-kpis {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.road-panel .road-kpis .road-kpi-highlight {
+  border-top-color: var(--trl-texto);
+}
+
+.road-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--trl-space-3);
+  margin: 0 0 18px;
+}
+.road-summary-card {
+  margin: 0;
+}
+.road-summary-list {
+  display: grid;
+  gap: 8px;
+}
+.road-summary-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(110px, 1.3fr) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--trl-radius);
+  background: transparent;
+  color: var(--trl-texto);
+  font: inherit;
+  font-size: var(--trl-fs-small);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease;
+}
+.road-summary-row:hover,
+.road-summary-row:focus-visible {
+  background: var(--trl-cinza-100);
+  border-color: var(--trl-cinza-200);
+  outline: none;
+}
+.road-summary-row:focus-visible {
+  outline: 2px solid var(--trl-vermelho);
+  outline-offset: 1px;
+}
+.road-summary-row.is-active {
+  background: var(--trl-vermelho-15);
+  border-color: var(--trl-vermelho);
+}
+.road-summary-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.road-summary-track {
+  height: 9px;
+  background: var(--trl-cinza-100);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.road-summary-track i {
+  display: block;
+  height: 100%;
+  background: var(--trl-vermelho);
+  border-radius: 999px;
+}
+.road-summary-row.is-op .road-summary-track i {
+  background: var(--trl-texto);
+}
+.road-summary-row.is-op.is-active .road-summary-track i {
+  background: var(--trl-vermelho);
+}
+.road-summary-count {
+  font-size: .95rem;
+  font-weight: 700;
+  color: var(--trl-preto);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.road-filters {
+  margin-bottom: 18px;
+  border-radius: var(--trl-radius);
+}
+.road-filters label {
+  flex: 1 1 155px;
+  min-width: 145px;
+}
+.road-filters label.road-filter-plate {
+  flex: 1 1 170px;
+}
+.road-filters .road-clear-wrap {
+  display: flex;
+  align-items: flex-end;
+}
+
+.road-table {
+  min-width: 820px;
+}
+.road-table th,
+.road-table td {
+  text-align: left;
+  white-space: normal;
+  vertical-align: top;
+}
+.road-table td small {
+  display: block;
+  color: var(--trl-cinza-600);
+  font-size: var(--trl-fs-caption);
+  margin-top: 2px;
+}
+.road-table .road-col-num,
+.road-table th.road-col-num {
+  text-align: right;
+  white-space: nowrap;
+}
+.road-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-transform: inherit;
+  letter-spacing: inherit;
+}
+.road-sort-btn:hover,
+.road-sort-btn:focus-visible {
+  color: var(--trl-vermelho);
+  outline: none;
+}
+.road-sort-btn.is-sorted {
+  color: var(--trl-vermelho);
+}
+
+.road-plate-code {
+  font-family: var(--trl-font-titulo);
+  font-size: .96rem;
+  font-weight: 700;
+  color: var(--trl-preto);
+  letter-spacing: .03em;
+  white-space: nowrap;
+}
+
+.road-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--trl-cinza-100);
+  color: var(--trl-texto);
+  font-size: var(--trl-fs-caption);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.road-status-badge.is-ok {
+  background: var(--trl-status-ok-15);
+  color: var(--trl-status-ok);
+}
+.road-status-badge.is-accent {
+  background: var(--trl-vermelho-15);
+  color: var(--trl-vermelho);
+}
+.road-status-badge.is-warn {
+  background: var(--trl-status-atencao-15);
+  color: var(--trl-status-atencao);
+}
+.road-status-badge.is-neutral {
+  background: var(--trl-cinza-100);
+  color: var(--trl-cinza-800);
+}
+
+.road-cards {
+  display: none;
+  gap: 10px;
+}
+.road-card {
+  border: 1px solid var(--trl-cinza-200);
+  border-left: 4px solid var(--trl-vermelho);
+  border-radius: var(--trl-radius);
+  padding: 13px 14px;
+  background: var(--trl-branco);
+}
+.road-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.road-card-plate {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--trl-preto);
+  line-height: 1.2;
+}
+.road-card-sub {
+  font-size: var(--trl-fs-caption);
+  color: var(--trl-cinza-600);
+  margin-bottom: 8px;
+}
+.road-card-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  font-size: var(--trl-fs-caption);
+  color: var(--trl-cinza-600);
+}
+.road-card-meta strong {
+  display: block;
+  color: var(--trl-texto);
+}
+
+@media (max-width: 1080px) {
+  .road-panel .road-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 820px) {
+  .road-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 760px) {
+  .road-table-wrap {
+    display: none;
+  }
+  .road-cards {
+    display: grid;
+  }
+  .road-filters label {
+    min-width: 0;
+    flex: 1 1 calc(50% - 8px);
+  }
+  .road-filters .road-clear-wrap {
+    width: 100%;
+  }
+  .road-filters .road-clear-wrap button {
+    width: 100%;
+  }
+}
+@media (max-width: 480px) {
+  .road-filters label {
+    flex: 1 1 100%;
+  }
+  .road-card-meta {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .road-summary-row {
+    transition: none;
+  }
+}

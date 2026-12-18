@@ -334,7 +334,7 @@ function activateNavigation(){
   document.querySelectorAll("[data-indicator]").forEach(button=>{const active=button.dataset.indicator===state.indicator;button.classList.toggle("active",active);active?button.setAttribute("aria-current","page"):button.removeAttribute("aria-current")});
   document.querySelectorAll("[data-lineup]").forEach(button=>{const active=button.dataset.lineup===state.lineupView;button.classList.toggle("active",active);active?button.setAttribute("aria-current","page"):button.removeAttribute("aria-current")});
   document.querySelectorAll("[data-team]").forEach(button=>{const active=button.dataset.team===state.teamView;button.classList.toggle("active",active);active?button.setAttribute("aria-current","page"):button.removeAttribute("aria-current")});
-  const visible=state.menu==="inicio"?"inicio":indicatorMenu?(["descarga","pesagem"].includes(state.indicator)?state.indicator:"sof"):state.menu==="acessos"?"acessos":state.menu==="compras"?"compras":state.menu==="producao"?"producao":state.menu==="equipe"?"equipe":(state.lineupView==="mares"?"mares":"lineup");
+  const visible=state.menu==="inicio"?"inicio":indicatorMenu?(["descarga","pesagem"].includes(state.indicator)?state.indicator:"sof"):state.menu==="acessos"?"acessos":state.menu==="compras"?"compras":state.menu==="rodoviaria"?"rodoviaria":state.menu==="producao"?"producao":state.menu==="equipe"?"equipe":(state.lineupView==="mares"?"mares":"lineup");
   document.querySelectorAll(".tab-panel").forEach(panel=>panel.classList.toggle("active",panel.id===visible));
   document.body.dataset.indicator=state.indicator;
   $("generalTitle").querySelector("h2").textContent=state.indicator==="ocupacao"?"Ocupação de berço":"Operacional";
@@ -347,6 +347,7 @@ function activateNavigation(){
   window.teamPanel?.show(state.menu==="equipe"?state.teamView:null);
   window.accessPanel?.show(state.menu==="acessos");
   window.purchasesPanel?.show(state.menu==="compras");
+  window.roadPanel?.show(state.menu==="rodoviaria");
   renderHomeView();
   renderDataSeal();
   syncUrl();
@@ -670,6 +671,7 @@ function currentView(){
   if(state.menu==="inicio")return "inicio";
   if(state.menu==="acessos")return "acessos";
   if(state.menu==="compras")return "compras";
+  if(state.menu==="rodoviaria")return "rodoviaria";
   if(state.menu==="producao")return "producao";
   if(state.menu==="equipe")return state.teamView==="resumo"?"equipe":`equipe-${state.teamView}`;
   if(state.menu==="lineup")return state.lineupView==="mares"?"mares":"lineup";
@@ -690,6 +692,10 @@ function currentUrlView(){
     const f=window.purchasesPanel?.getFilter?.()||{};
     return {view,years:f.year?[f.year]:[],months:f.months||[],category:f.category||"",supplier:f.supplier||""};
   }
+  if(view==="rodoviaria"){
+    const f=window.roadPanel?.getFilter?.()||{};
+    return {view,cargo:f.cargo||"",plate:f.plate||"",operation:f.operation||"",roadStatus:f.status||"",start:f.start||null,end:f.end||null,roadSort:f.sort||TpsUrlState.DEFAULT_ROAD_SORT};
+  }
   return {view,years:[...state.years],months:[...state.months]};
 }
 /* Grava a visão atual na URL. Mudanças de filtro usam replaceState para não poluir o histórico. */
@@ -699,6 +705,7 @@ function syncUrl({replace=false}={}){
   if((view==="descarga"||view==="pesagem")&&window.dischargePanel?.isLoading?.())return;
   if(view==="producao"&&window.productionPanel?.isLoading?.())return;
   if(view==="compras"&&window.purchasesPanel?.isLoading?.())return;
+  if(view==="rodoviaria"&&window.roadPanel?.isLoading?.())return;
   const query=TpsUrlState.serialize(currentUrlView());
   if(query===location.search)return;
   const next=`${location.pathname}${query}${location.hash}`;
@@ -717,6 +724,7 @@ function applyUrl(search){
     if(target.view==="inicio")state.menu="inicio";
     else if(target.view==="acessos")state.menu="acessos";
     else if(target.view==="compras")state.menu="compras";
+    else if(target.view==="rodoviaria")state.menu="rodoviaria";
     else if(target.view==="producao")state.menu="producao";
     else if(target.view==="equipe"||target.view.startsWith("equipe-")){state.menu="equipe";state.teamView=target.view==="equipe"?"resumo":target.view.slice(7)}
     else if(target.view==="lineup"||target.view==="mares"){state.menu="lineup";state.lineupView=target.view==="mares"?"mares":"planejamento"}
@@ -743,6 +751,7 @@ function applyUrl(search){
     window.onDischargeReady();
     window.onProductionReady();
     window.onPurchasesReady();
+    window.onRoadReady();
   }finally{urlState.applying=false}
   if(fellBack||currentView()!==target.view)syncUrl({replace:true});
 }
@@ -785,6 +794,25 @@ window.onPurchasesReady=()=>{
   }finally{urlState.applying=wasApplying}
   syncUrl({replace:true});
 };
+window.onRoadReady=()=>{
+  const target=urlState.pending;
+  if(!window.roadPanel||!window.roadPanel.isLoaded?.())return;
+  if(!target||target.view!=="rodoviaria"||currentView()!=="rodoviaria")return;
+  urlState.pending=null;
+  const wasApplying=urlState.applying;urlState.applying=true;
+  try{
+    window.roadPanel.setFilter({
+      cargo:target.cargo||"",
+      plate:target.plate||"",
+      operation:target.operation||"",
+      status:target.roadStatus||"",
+      start:target.start||"",
+      end:target.end||"",
+      sort:target.roadSort||TpsUrlState.DEFAULT_ROAD_SORT
+    });
+  }finally{urlState.applying=wasApplying}
+  syncUrl({replace:true});
+};
 window.addEventListener("popstate",()=>applyUrl(location.search));
 
 /* Botão "Atualizar dados": pede ao servidor uma nova leitura das planilhas
@@ -814,10 +842,15 @@ function setupRefresh(){
   button.addEventListener("click",async()=>{
     if(button.disabled)return;
     button.disabled=true;button.classList.add("is-busy");label.textContent="Lendo planilhas…";
-    // Nas abas Equipe e Compras, o botão relê só a planilha da aba e atualiza sem recarregar a página.
-    const own={equipe:{base:"equipe",name:"a planilha da equipe",panel:window.teamPanel,done:"Planilha da equipe atualizada."},compras:{base:"compras",name:"o Controle de RMS",panel:window.purchasesPanel,done:"Controle de RMS atualizado."}}[state.menu];
+    // Nas abas Equipe, Compras e Rodoviária, o botão relê só a fonte da aba e atualiza sem recarregar a página.
+    const own={
+      equipe:{base:"equipe",name:"a planilha da equipe",panel:window.teamPanel,done:"Planilha da equipe atualizada."},
+      compras:{base:"compras",name:"o Controle de RMS",panel:window.purchasesPanel,done:"Controle de RMS atualizado."},
+      rodoviaria:{base:"rodoviaria",name:"a programação rodoviária no Geport",panel:window.roadPanel,done:"Programação rodoviária atualizada."}
+    }[state.menu];
     const team=Boolean(own);
-    announce(own?`Lendo ${own.name} no Google…`:"Lendo as planilhas de navios e de indicadores no Google. Isso leva cerca de 20 segundos.");
+    const readMsg=state.menu==="rodoviaria"?`Consultando ${own.name}…`:`Lendo ${own.name} no Google…`;
+    announce(own?readMsg:"Lendo as planilhas de navios e de indicadores no Google. Isso leva cerca de 20 segundos.");
     try{
       const response=await fetch(own?`/api/refresh?base=${own.base}`:"/api/refresh",{method:"POST",headers:{"Content-Type":"application/json"}});
       const result=await response.json().catch(()=>({}));
@@ -858,7 +891,7 @@ function changesBaseHtml(title,meta,current){
 function renderChanges(){
   const panel=$("changesPanel");if(!panel||panel.hidden)return;
   const dischargeView=state.menu==="indicadores"&&["descarga","pesagem"].includes(state.indicator);
-  const bases=state.menu==="equipe"?[["Planilha da equipe",window.teamPanel?.getMeta(),true]]:state.menu==="compras"?[["Controle de RMS",window.purchasesPanel?.getMeta(),true]]:[["Planilha de navios",state.dataMeta,!dischargeView],["Planilha de indicadores",window.dischargePanel?.getMeta(),dischargeView]];
+  const bases=state.menu==="equipe"?[["Planilha da equipe",window.teamPanel?.getMeta(),true]]:state.menu==="compras"?[["Controle de RMS",window.purchasesPanel?.getMeta(),true]]:state.menu==="rodoviaria"?[["Geport Rodoviária",window.roadPanel?.getMeta(),true]]:[["Planilha de navios",state.dataMeta,!dischargeView],["Planilha de indicadores",window.dischargePanel?.getMeta(),dischargeView]];
   if(dischargeView)bases.reverse();
   $("changesBody").innerHTML=bases.map(([title,meta,current])=>changesBaseHtml(title,meta,current)).join("");
 }
@@ -878,7 +911,7 @@ function renderDataSeal(){
   const seal=$("updatedAt");if(!seal)return;
   const dischargeView=state.menu==="indicadores"&&["descarga","pesagem"].includes(state.indicator);
   const wrap=$("dataSealWrap");
-  $("refreshData").hidden=state.menu==="acessos"||(state.menu!=="equipe"&&state.menu!=="compras"&&!state.access.refresh);
+  $("refreshData").hidden=state.menu==="acessos"||(state.menu!=="equipe"&&state.menu!=="compras"&&state.menu!=="rodoviaria"&&!state.access.refresh);
   if(state.menu==="producao"||state.menu==="acessos"){wrap.hidden=true;$("changesPanel").hidden=true;seal.setAttribute("aria-expanded","false");return}
   wrap.hidden=false;
   renderChanges();
@@ -896,6 +929,14 @@ function renderDataSeal(){
     if(meta.origin==="fallback"){const savedAt=brDateTime(meta.generatedAt);seal.dataset.level="critical";seal.textContent=`Planilha da equipe · dados em cache${savedAt?` (${savedAt})`:""}`;seal.title=`Não foi possível ler a planilha da equipe no Google agora (${meta.fallbackReason||"motivo não informado"}). Exibindo dados em cache.`;return}
     seal.dataset.level="ok";seal.textContent=`Planilha da equipe · lida em ${brDateTime(meta.generatedAt)}`;
     seal.title="Horário em que o painel leu a planilha da equipe (1 vez por dia ou pelo botão Atualizar dados). Clique para ver o que mudou.";
+    return;
+  }
+  if(state.menu==="rodoviaria"){
+    const meta=window.roadPanel?.getMeta();
+    if(!meta){seal.dataset.level="loading";seal.textContent="Consultando o Geport…";seal.title="";return}
+    if(meta.origin==="fallback"){const savedAt=brDateTime(meta.generatedAt);seal.dataset.level="critical";seal.textContent=`Rodoviária · dados em cache${savedAt?` (${savedAt})`:""}`;seal.title=`Não foi possível consultar o Geport agora (${meta.fallbackReason||"motivo não informado"}). Exibindo dados em cache.`;return}
+    seal.dataset.level="ok";seal.textContent=`Rodoviária · lida em ${brDateTime(meta.generatedAt)}`;
+    seal.title="Horário da última consulta à API do Geport (cache de 15 minutos ou pelo botão Atualizar dados).";
     return;
   }
   const homeUsesDischarge=state.menu==="inicio"&&!state.access.operations&&state.access.discharge;
@@ -994,6 +1035,7 @@ function renderHomeView(){
     const links=[
       ["lineup","Lineup →"],
       ["producao","Produção →"],
+      ["rodoviaria","Rodoviária →"],
       ["operacional","Indicadores →"],
       ["compras","Compras →"],
       ["equipe","Equipe →"]
@@ -1232,6 +1274,36 @@ function setupGlobalSearch(){
     }
     if(vesselItems.length)groups.push({label:"Navios (Produção e Lineup)",items:vesselItems.slice(0,q?8:4)});
 
+    if(canView("rodoviaria")&&window.roadPanel?.isLoaded?.()){
+      const records=window.roadPanel.getData()?.records||[];
+      const sortFn=window.TpsRoad?.sortRecords||(list=>list);
+      const normPlate=window.TpsRoad?.normalizePlate||(v=>String(v||"").toUpperCase().replace(/[^A-Z0-9]/g,""));
+      const cleanQuery=normPlate(query);
+      const matches=sortFn(records,"eta-asc").filter(item=>{
+        if(!q)return true;
+        const hay=normalizeSearch(`${item.plate||""} ${item.trailer||""} ${item.code||""} ${item.cargo||""} ${item.operation||""} ${item.status||""} ${item.carrier||""} ${item.origin||""} ${item.destination||""}`);
+        const plateMatch=cleanQuery.length>=2&&(normPlate(item.plate).includes(cleanQuery)||normPlate(item.trailer).includes(cleanQuery)||normPlate(item.code).includes(cleanQuery));
+        return hay.includes(q)||plateMatch;
+      }).slice(0,q?7:3);
+      if(matches.length){
+        groups.push({
+          label:"Rodoviária (Geport)",
+          items:matches.map(item=>{
+            const etaDate=item.eta?new Date(item.eta):null;
+            const etaText=etaDate&&!Number.isNaN(etaDate.getTime())?` · ETA ${fmtDateTime.format(etaDate)}`:"";
+            return {
+              kind:"rodoviaria-item",
+              plate:item.plate||item.code||"",
+              cargo:item.plate||item.code?"":(item.cargo||""),
+              title:`${item.plate||item.code||"Sem placa"} · ${item.cargo||"Carga"}`,
+              subtitle:`${item.operation||"Operação"} · ${item.status||"—"}${etaText}`,
+              badge:"Rodoviária"
+            };
+          })
+        });
+      }
+    }
+
     if(canView("compras")&&window.purchasesPanel?.isLoaded?.()){
       const records=window.purchasesPanel.getData()?.records||[];
       const purchaseItems=[];
@@ -1279,6 +1351,7 @@ function setupGlobalSearch(){
   const renderResults=()=>{
     const loadingList=[];
     if(canView("producao")&&!window.productionPanel?.isLoaded?.())loadingList.push("Produção");
+    if(canView("rodoviaria")&&!window.roadPanel?.isLoaded?.())loadingList.push("Rodoviária");
     if(canView("compras")&&!window.purchasesPanel?.isLoaded?.())loadingList.push("Compras");
     if(canView("equipe")&&!window.teamPanel?.isLoaded?.())loadingList.push("Equipe");
     if(statusBox){
@@ -1288,7 +1361,7 @@ function setupGlobalSearch(){
     flatItems=[];
     if(!groups.length){
       activeIndex=-1;
-      resultsBox.innerHTML=`<div class="search-empty">${input.value.trim()?"Nenhum resultado encontrado em Navios, Compras ou Equipe.":"Digite para buscar navios (Produção e Lineup), RMS, fornecedores ou colaboradores."}</div>`;
+      resultsBox.innerHTML=`<div class="search-empty">${input.value.trim()?"Nenhum resultado encontrado em Navios, Rodoviária, Compras ou Equipe.":"Digite para buscar navios (Produção e Lineup), placas rodoviárias, RMS, fornecedores ou colaboradores."}</div>`;
       return;
     }
     resultsBox.innerHTML=groups.map(group=>{
@@ -1308,6 +1381,7 @@ function setupGlobalSearch(){
     prefetchStarted=true;
     const tasks=[];
     if(canView("producao")&&window.productionPanel&&!window.productionPanel.isLoaded?.())tasks.push(window.productionPanel.load());
+    if(canView("rodoviaria")&&window.roadPanel&&!window.roadPanel.isLoaded?.())tasks.push(window.roadPanel.load());
     if(canView("compras")&&window.purchasesPanel&&!window.purchasesPanel.isLoaded?.())tasks.push(window.purchasesPanel.load());
     if(canView("equipe")&&window.teamPanel&&!window.teamPanel.isLoaded?.())tasks.push(window.teamPanel.load());
     tasks.forEach(promise=>Promise.resolve(promise).catch(()=>null).finally(()=>{if(!modal.hidden)renderResults()}));
@@ -1343,6 +1417,14 @@ function setupGlobalSearch(){
       activateNavigation();
       openLineupDetail(item.display);
       syncUrl({replace:true});
+    }else if(item.kind==="rodoviaria-item"){
+      if(!canView("rodoviaria"))return;
+      state.menu="rodoviaria";
+      activateNavigation();
+      await window.roadPanel?.load?.();
+      window.roadPanel?.setFilter?.({cargo:item.cargo||"",plate:item.plate||"",operation:"",status:"",start:"",end:""});
+      syncUrl({replace:true});
+      $("roadPlate")?.focus({preventScroll:true});
     }else if(item.kind==="compras-supplier"){
       if(!canView("compras"))return;
       state.menu="compras";
@@ -1463,7 +1545,7 @@ function showNoAccess(){
 /** Abre uma tela pelo nome da aba (alertas e atalhos). */
 window.openView=view=>{if(!canView(view))return;applyUrl(`?aba=${view}`);syncUrl()};
 /* Telas de cada menu e o acesso que libera cada uma (o servidor confere de novo em cada pedido). */
-const VIEW_ACCESS={inicio:["indicadores","lineup","producao","compras","equipe"],operacional:"indicadores",ocupacao:"indicadores",descarga:"indicadores",pesagem:"indicadores",lineup:"lineup",mares:"lineup",producao:"producao",acessos:"admin",compras:"compras"};
+const VIEW_ACCESS={inicio:["indicadores","lineup","producao","compras","equipe","rodoviaria"],operacional:"indicadores",ocupacao:"indicadores",descarga:"indicadores",pesagem:"indicadores",lineup:"lineup",mares:"lineup",producao:"producao",acessos:"admin",compras:"compras",rodoviaria:"rodoviaria"};
 const canView=view=>{if(view.startsWith("equipe"))return Boolean(state.access.equipe);const need=[].concat(VIEW_ACCESS[view]||[]);return need.some(key=>state.access[key])};
 /** Esconde menus, grupos e subabas sem acesso. */
 function applyAccess(){
@@ -1481,6 +1563,7 @@ function allowedView(){
   if(target==="inicio")state.menu="inicio";
   else if(target==="acessos")state.menu="acessos";
   else if(target==="compras")state.menu="compras";
+  else if(target==="rodoviaria")state.menu="rodoviaria";
   else if(target==="producao")state.menu="producao";
   else if(target.startsWith("equipe")){state.menu="equipe";state.teamView="resumo"}
   else if(target==="lineup"||target==="mares"){state.menu="lineup";state.lineupView=target==="mares"?"mares":"planejamento"}

@@ -50,6 +50,8 @@ test("cada ação exige o acesso certo", () => {
   assert.equal(can(user(["producao"]), ACTIONS.readPurchases), false);
   assert.equal(can(user(["compras"]), ACTIONS.readPurchases), true);
   assert.equal(can(user(["equipe"]), ACTIONS.readTeam), true);
+  assert.equal(can(user(["rodoviaria"]), ACTIONS.readRoad), true);
+  assert.equal(can(user(["producao"]), ACTIONS.readRoad), false);
   assert.equal(can(user(["producao"]), ACTIONS.manageAccess), false);
   assert.equal(can(user([]), ACTIONS.ownAccount), true);
   assert.equal(can(user(["admin"]), "acao:inexistente"), false);
@@ -150,4 +152,20 @@ test("administrador não tira o próprio acesso nem se bloqueia; pedidos de outr
   assert.equal(foreign.status, 403);
   const out = await call("/api/auth/sair", { cookie: admin, body: {} });
   assert.match(out.setCookie, /Max-Age=0/);
+});
+
+test("rodoviaria entra nos presets Assistente/Gestão e migra perfis v3 para v4", async () => {
+  assert.ok(auth.PRESETS.Assistente.includes("rodoviaria"));
+  assert.ok(auth.PRESETS["Gestão"].includes("rodoviaria"));
+  assert.equal(auth.PROFILE_VERSION, 4);
+
+  const upgraded = auth.upgradeProfile({ email: "op@painel.test", permissions: ["lineup"], profileVersion: 3 });
+  assert.equal(upgraded.profileVersion, 4);
+  assert.deepEqual(upgraded.permissions, ["lineup", "rodoviaria"]);
+
+  const onlyTeam = auth.upgradeProfile({ email: "rh@painel.test", permissions: ["equipe"], profileVersion: 3 });
+  assert.equal(onlyTeam.profileVersion, 4);
+  assert.deepEqual(onlyTeam.permissions, ["equipe"]);
+
+  assert.equal(auth.upgradeProfile({ email: "novo@painel.test", permissions: ["lineup"], profileVersion: 4 }), null);
 });
