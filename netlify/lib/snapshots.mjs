@@ -8,7 +8,7 @@ import { loadSheet } from "./sheets.mjs";
 import { withChangeLog } from "./changes.mjs";
 import { firestore } from "./firebase.mjs";
 import { saveDataset } from "./dataset.mjs";
-import { defaultRoadDateRange } from "./geport.mjs";
+import { defaultRoadDateRange, GEPORT_CONTRACT_CODE, GEPORT_DEFAULT_SITUACAO } from "./geport.mjs";
 
 /* Sempre uma leitura nova do Google (sem o cache curto em memória de sheets.mjs). */
 async function freshSheet(kind) {
@@ -63,7 +63,14 @@ export const isSnapshotStale = (kind, snapshot, now = Date.now()) => {
   if (!snapshot || ageOf(snapshot, now) >= maxAgeOf(kind)) return true;
   if (kind === "road") {
     const expected = defaultRoadDateRange(now);
-    if (!snapshot.dateRange || snapshot.dateRange.start !== expected.start || snapshot.dateRange.end !== expected.end) {
+    if (
+      !snapshot.dateRange ||
+      snapshot.dateRange.start !== expected.start ||
+      snapshot.dateRange.end !== expected.end ||
+      snapshot.dateFormat !== "br" ||
+      snapshot.situacaoCodigo !== GEPORT_DEFAULT_SITUACAO ||
+      snapshot.contractCode !== GEPORT_CONTRACT_CODE
+    ) {
       return true;
     }
   }

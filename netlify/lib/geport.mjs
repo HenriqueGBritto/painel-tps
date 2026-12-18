@@ -4,6 +4,8 @@
    Nunca expõe tokens ou segredos ao navegador. */
 
 export const GEPORT_ROAD_ENDPOINT = "https://api.geport.triunfologistica.com.br/frentes/rodoviarias";
+export const GEPORT_CONTRACT_CODE = "1";
+export const GEPORT_DEFAULT_SITUACAO = "todos";
 const REQUIRED_ENV = ["GEPORT_LOGIN_URL", "GEPORT_CLIENT_ID", "GEPORT_CLIENT_SECRET", "GEPORT_USER", "GEPORT_PASS"];
 const DEFAULT_LIMIT = 100;
 const MAX_PAGES = 50;
@@ -20,6 +22,17 @@ const brDayFmt = new Intl.DateTimeFormat("en-CA", {
 
 export const isIsoDay = value => /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(value || "");
 
+/** Aceita YYYY-MM-DD ou DD/MM/YYYY e devolve YYYY-MM-DD (ou null se inválido). */
+export function toIsoDay(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return null;
+  if (isIsoDay(raw)) return raw;
+  const br = /^(0[1-9]|[12]\d|3[01])\/(0[1-9]|1[0-2])\/(20\d\d)$/.exec(raw);
+  if (!br) return null;
+  const iso = `${br[3]}-${br[2]}-${br[1]}`;
+  return isIsoDay(iso) ? iso : null;
+}
+
 function shiftIsoDay(isoDay, deltaDays) {
   const [y, m, d] = isoDay.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10);
@@ -34,26 +47,20 @@ export function defaultRoadDateRange(nowMs = Date.now()) {
   };
 }
 
-export function formatGeportDate(isoDay, format = "iso") {
-  if (!isIsoDay(isoDay)) return "";
-  if (format === "br") {
-    const [yyyy, mm, dd] = isoDay.split("-");
-    return `${dd}/${mm}/${yyyy}`;
-  }
-  return isoDay;
+export function formatGeportDate(isoDay, format = "br") {
+  const iso = toIsoDay(isoDay);
+  if (!iso) return "";
+  if (format === "iso") return iso;
+  const [yyyy, mm, dd] = iso.split("-");
+  return `${dd}/${mm}/${yyyy}`;
 }
 
 const tokenCache = new Map();
 const tokenInFlight = new Map();
-let preferredDateFormat = null;
 
 export function clearGeportTokenCache() {
   tokenCache.clear();
   tokenInFlight.clear();
-}
-
-export function clearGeportDateFormatCache() {
-  preferredDateFormat = null;
 }
 
 export function geportCredentials(env = process.env) {
@@ -63,9 +70,11 @@ export function geportCredentials(env = process.env) {
   }
   const loginUrl = String(env.GEPORT_LOGIN_URL).trim();
   const roadUrl = String(env.GEPORT_ROAD_URL || GEPORT_ROAD_ENDPOINT).trim() || GEPORT_ROAD_ENDPOINT;
+  const contractCode = String(env?.GEPORT_CONTRACT_CODE || GEPORT_CONTRACT_CODE).trim() || GEPORT_CONTRACT_CODE;
   return {
     loginUrl,
     roadUrl,
+    contractCode,
     clientId: String(env.GEPORT_CLIENT_ID).trim(),
     clientSecret: String(env.GEPORT_CLIENT_SECRET).trim(),
     username: String(env.GEPORT_USER).trim(),
@@ -312,23 +321,27 @@ function extractTotalPages(body, limit) {
   return null;
 }
 
-async function fetchGeportPage(endpoint, page, limit, token, { fetcher, timeout, startDate, endDate, dateFormat = "iso", situacaoCodigo = "" }) {
+async function fetchGeportPage(endpoint, page, limit, token, { fetcher, timeout, startDate, endDate, dateFormat = "br", situacaoCodigo = GEPORT_DEFAULT_SITUACAO, contractCode = GEPORT_CONTRACT_CODE }) {
   const url = new URL(endpoint);
   url.searchParams.set("limite", String(limit));
   url.searchParams.set("pagina", String(page));
-  url.searchParams.set("situacao_codigo", String(situacaoCodigo ?? ""));
+  url.searchParams.set("situacao_codigo", String(situacaoCodigo || GEPORT_DEFAULT_SITUACAO));
   if (startDate) url.searchParams.set("data_inicio", formatGeportDate(startDate, dateFormat));
   if (endDate) url.searchParams.set("data_termino", formatGeportDate(endDate, dateFormat));
   const response = await fetcher(url.toString(), {
     method: "GET",
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/json",
+      "Contrato-Codigo": String(contractCode || GEPORT_CONTRACT_CODE)
+    },
     signal: AbortSignal.timeout(timeout)
   });
   const body = await response.json?.().catch(() => ({})) || {};
   return { status: response.status, ok: response.ok, body };
 }
 
-/** Lê todas as páginas de frentes rodoviárias do Geport com retry automático em 401 e detecção de formato de data. */
+/** Lê todas as páginas de frentes rodoviárias do Geport com retry automático em 401. */
 export async function loadRoadDataset({
   fetcher = fetch,
   now = Date.now,
@@ -337,17 +350,17 @@ export async function loadRoadDataset({
   timeout = 20000,
   startDate = null,
   endDate = null,
-  situacaoCodigo = ""
+  situacaoCodigo = GEPORT_DEFAULT_SITUACAO
 } = {}) {
   const creds = geportCredentials(env);
   const defaults = defaultRoadDateRange(now());
-  let startDay = isIsoDay(startDate) ? startDate : defaults.start;
-  let endDay = isIsoDay(endDate) ? endDate : defaults.end;
+  let startDay = toIsoDay(startDate) || defaults.start;
+  let endDay = toIsoDay(endDate) || defaults.end;
   if (startDay > endDay) {
     startDay = defaults.start;
     endDay = defaults.end;
   }
-  const situacaoStr = String(situacaoCodigo ?? "");
+  const situacaoStr = String(situacaoCodigo || GEPORT_DEFAULT_SITUACAO).trim() || GEPORT_DEFAULT_SITUACAO;
 
   let activeToken = await geportToken(env, { fetcher, now, timeout });
   let refreshing = null;
@@ -364,58 +377,33 @@ export async function loadRoadDataset({
     return refreshing;
   };
 
-  const requestPageResult = async (page, dateFormat) => {
+  const requestPageResult = async page => {
     const usedToken = activeToken;
-    let result = await fetchGeportPage(creds.roadUrl, page, limit, usedToken, {
+    const opts = {
       fetcher,
       timeout,
       startDate: startDay,
       endDate: endDay,
-      dateFormat,
-      situacaoCodigo: situacaoStr
-    });
+      dateFormat: "br",
+      situacaoCodigo: situacaoStr,
+      contractCode: creds.contractCode
+    };
+    let result = await fetchGeportPage(creds.roadUrl, page, limit, usedToken, opts);
     if (result.status === 401) {
       const nextToken = await refreshTokenOnce(usedToken);
-      result = await fetchGeportPage(creds.roadUrl, page, limit, nextToken, {
-        fetcher,
-        timeout,
-        startDate: startDay,
-        endDate: endDay,
-        dateFormat,
-        situacaoCodigo: situacaoStr
-      });
+      result = await fetchGeportPage(creds.roadUrl, page, limit, nextToken, opts);
     }
     return result;
   };
 
-  let activeFormat = preferredDateFormat || "iso";
-  let firstResult = await requestPageResult(1, activeFormat);
-  const firstPrimaryRows = firstResult.ok ? extractRows(firstResult.body) : [];
-  const shouldProbeAlt = (!firstResult.ok && (firstResult.status === 400 || firstResult.status === 422))
-    || (firstResult.ok && firstPrimaryRows.length === 0 && Boolean(startDay || endDay));
-
-  if (shouldProbeAlt) {
-    const altFormat = activeFormat === "iso" ? "br" : "iso";
-    const altResult = await requestPageResult(1, altFormat).catch(() => null);
-    if (altResult?.ok) {
-      const altRows = extractRows(altResult.body);
-      if (altRows.length > 0 || !firstResult.ok) {
-        activeFormat = altFormat;
-        preferredDateFormat = altFormat;
-        firstResult = altResult;
-      }
-    }
-  } else if (firstResult.ok && firstPrimaryRows.length > 0) {
-    preferredDateFormat = activeFormat;
-  }
-
+  const firstResult = await requestPageResult(1);
   if (!firstResult.ok) {
     const detail = firstResult.body?.message || firstResult.body?.error || "";
     throw new Error(`Geport Rodoviária: falha na consulta da página 1 (HTTP ${firstResult.status}${detail ? ` — ${detail}` : ""}).`);
   }
 
   const requestPage = async page => {
-    const result = await requestPageResult(page, activeFormat);
+    const result = await requestPageResult(page);
     if (!result.ok) {
       const detail = result.body?.message || result.body?.error || "";
       throw new Error(`Geport Rodoviária: falha na consulta da página ${page} (HTTP ${result.status}${detail ? ` — ${detail}` : ""}).`);
@@ -465,8 +453,10 @@ export async function loadRoadDataset({
     records.push(normalized);
   });
 
+  const startBr = formatGeportDate(startDay, "br");
+  const endBr = formatGeportDate(endDay, "br");
   console.log(
-    `Geport Rodoviária: consulta ${startDay}..${endDay} (formato=${activeFormat}, situacao_codigo="${situacaoStr}") -> total_resultados=${totalResults ?? "n/a"}, pagina1=${firstRows.length}, paginas=${pagesFetched}, registros=${records.length}`
+    `Geport Rodoviária: consulta ${startBr}..${endBr} (contrato=${creds.contractCode}, situacao_codigo=${situacaoStr}) -> total_resultados=${totalResults ?? "n/a"}, pagina1=${firstRows.length}, paginas=${pagesFetched}, registros=${records.length}`
   );
   if (records.length === 0) {
     const keys = firstBody && typeof firstBody === "object" && !Array.isArray(firstBody)
@@ -479,8 +469,9 @@ export async function loadRoadDataset({
     source: "Geport · Frentes Rodoviárias",
     generatedAt: new Date(now()).toISOString(),
     origin: "geport-api",
+    contractCode: creds.contractCode,
     dateRange: { start: startDay, end: endDay },
-    dateFormat: activeFormat,
+    dateFormat: "br",
     situacaoCodigo: situacaoStr,
     totalResults: totalResults ?? records.length,
     totalRecords: records.length,

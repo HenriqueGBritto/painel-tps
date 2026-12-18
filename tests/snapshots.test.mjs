@@ -126,12 +126,21 @@ test("rodoviaria e sof: validades de 15 minutos, troca de janela D-1..D+2 e 30 h
   const { defaultRoadDateRange } = await import("../netlify/lib/geport.mjs");
   const base = Date.parse("2026-12-18T12:00:00Z");
   const expectedRange = defaultRoadDateRange(base);
-  const roadSnap = { generatedAt: "2026-12-18T12:00:00Z", dateRange: expectedRange };
+  const roadSnap = {
+    generatedAt: "2026-12-18T12:00:00Z",
+    dateRange: expectedRange,
+    dateFormat: "br",
+    situacaoCodigo: "todos",
+    contractCode: "1"
+  };
   const sofSnap = { generatedAt: "2026-12-18T12:00:00Z" };
   assert.equal(isSnapshotStale("road", roadSnap, base + 14 * 60 * 1000), false);
   assert.equal(isSnapshotStale("road", roadSnap, base + 15 * 60 * 1000), true);
   assert.equal(isSnapshotStale("road", { generatedAt: "2026-12-18T12:00:00Z" }, base + 1000), true, "snapshot sem dateRange deve atualizar");
-  assert.equal(isSnapshotStale("road", { generatedAt: "2026-12-18T12:00:00Z", dateRange: { start: "2026-12-01", end: "2026-12-04" } }, base + 1000), true, "snapshot de outro período deve atualizar");
+  assert.equal(isSnapshotStale("road", { generatedAt: "2026-12-18T12:00:00Z", dateRange: { start: "2026-12-01", end: "2026-12-04" }, dateFormat: "br", situacaoCodigo: "todos", contractCode: "1" }, base + 1000), true, "snapshot de outro período deve atualizar");
+  assert.equal(isSnapshotStale("road", { ...roadSnap, dateFormat: "iso" }, base + 1000), true, "snapshot antigo com formato ISO deve atualizar");
+  assert.equal(isSnapshotStale("road", { ...roadSnap, situacaoCodigo: "" }, base + 1000), true, "snapshot antigo sem situacaoCodigo=todos deve atualizar");
+  assert.equal(isSnapshotStale("road", { ...roadSnap, contractCode: undefined }, base + 1000), true, "snapshot antigo sem Contrato-Codigo deve atualizar");
   assert.equal(isSnapshotStale("sof", sofSnap, base + 29 * 60 * 60 * 1000), false);
   assert.equal(isSnapshotStale("sof", sofSnap, base + 30 * 60 * 60 * 1000), true);
 });
@@ -149,7 +158,7 @@ test("API /api/equipe: entrega a cópia guardada da planilha da equipe com o lin
   assert.equal(body.files[0].name, "Planilha da equipe TPS");
 });
 
-test("API /api/rodoviaria: exige permissao, valida datas e usa fallback Firestore quando Geport falha", async () => {
+test("API /api/rodoviaria: exige permissao, valida datas (YYYY-MM-DD e DD/MM/YYYY) e usa fallback Firestore quando Geport falha", async () => {
   const { default: handler, useFallbackReader } = await import("../netlify/functions/api.mjs");
   const { sessionCookie } = await import("./auth-helper.mjs");
   const deniedCookie = (await sessionCookie({ permissions: ["indicadores"] })).cookie;
@@ -173,6 +182,9 @@ test("API /api/rodoviaria: exige permissao, valida datas e usa fallback Firestor
     assert.equal(fallbackBody.origin, "fallback");
     assert.match(fallbackBody.fallbackReason, /GEPORT_LOGIN_URL/);
     assert.equal(fallbackBody.records[0].plate, "AAA0A00");
+
+    const brFallbackRes = await handler(new Request("https://painel.test/api/rodoviaria?data_inicio=17/12/2026&data_termino=20/12/2026", { headers: { cookie } }));
+    assert.equal(brFallbackRes.status, 200);
 
     useFallbackReader(async () => null);
     const errRes = await handler(new Request("https://painel.test/api/rodoviaria", { headers: { cookie } }));
