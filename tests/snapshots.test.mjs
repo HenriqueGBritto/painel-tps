@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, beforeEach } from "node:test";
-import { useStore, useBackup, readSnapshot, readLastError, refreshKinds, requestRefresh, loadForServing, MIN_REFRESH_MS, MAX_AGE_MS } from "../netlify/lib/snapshots.mjs";
+import { useStore, useBackup, readSnapshot, readLastError, refreshKinds, requestRefresh, loadForServing, isSnapshotStale, MIN_REFRESH_MS, MAX_AGE_MS } from "../netlify/lib/snapshots.mjs";
 
 let saved;
 let backedUp;
@@ -116,10 +116,17 @@ test("equipe: a cópia vale por um dia (a rotina relê 1 vez por dia)", async ()
   assert.deepEqual(calls, ["team"], "31 horas depois relê");
 });
 
-test("rotina agendada: equipe só na rodada das 06h UTC; Controle de RMS e Produção em todas", async () => {
+test("rotina agendada: equipe só na rodada das 06h UTC; Controle de RMS, Produção e Rodoviária em todas", async () => {
   const { kindsForHour } = await import("../netlify/functions/refresh-scheduled.mjs");
-  assert.deepEqual(kindsForHour(6), ["operations", "discharge", "team", "purchases", "production"]);
-  assert.deepEqual(kindsForHour(12), ["operations", "discharge", "purchases", "production"]);
+  assert.deepEqual(kindsForHour(6), ["operations", "discharge", "team", "purchases", "production", "road"]);
+  assert.deepEqual(kindsForHour(12), ["operations", "discharge", "purchases", "production", "road"]);
+});
+
+test("rodoviaria: validade de 15 minutos no snapshot em cache", () => {
+  const base = Date.parse("2026-12-18T12:00:00Z");
+  const snap = { generatedAt: "2026-12-18T12:00:00Z" };
+  assert.equal(isSnapshotStale("road", snap, base + 14 * 60 * 1000), false);
+  assert.equal(isSnapshotStale("road", snap, base + 15 * 60 * 1000), true);
 });
 
 test("API /api/equipe: entrega a cópia guardada da planilha da equipe com o link do arquivo", async () => {
@@ -133,6 +140,36 @@ test("API /api/equipe: entrega a cópia guardada da planilha da equipe com o lin
   assert.equal(response.status, 200);
   assert.deepEqual(body.people, [{ id: "1", name: "Ana" }]);
   assert.equal(body.files[0].name, "Planilha da equipe TPS");
+});
+
+test("API /api/rodoviaria: exige permissao e usa fallback Firestore quando Geport falha", async () => {
+  const { default: handler, useFallbackReader } = await import("../netlify/functions/api.mjs");
+  const { sessionCookie } = await import("./auth-helper.mjs");
+  const deniedCookie = (await sessionCookie({ permissions: ["indicadores"] })).cookie;
+  assert.equal((await handler(new Request("https://painel.test/api/rodoviaria", { headers: { cookie: deniedCookie } }))).status, 403);
+
+  const { cookie } = await sessionCookie({ permissions: ["rodoviaria"] });
+  const prevLoginUrl = process.env.GEPORT_LOGIN_URL;
+  process.env.GEPORT_LOGIN_URL = "";
+  try {
+    useFallbackReader(async kind => kind === "road"
+      ? { generatedAt: "2026-12-18T11:30:00Z", source: "Geport · Frentes Rodoviárias", records: [{ id: "99", plate: "AAA0A00", cargo: "Minério" }] }
+      : null);
+    const fallbackRes = await handler(new Request("https://painel.test/api/rodoviaria", { headers: { cookie } }));
+    assert.equal(fallbackRes.status, 200);
+    const fallbackBody = await fallbackRes.json();
+    assert.equal(fallbackBody.origin, "fallback");
+    assert.match(fallbackBody.fallbackReason, /GEPORT_LOGIN_URL/);
+    assert.equal(fallbackBody.records[0].plate, "AAA0A00");
+
+    useFallbackReader(async () => null);
+    const errRes = await handler(new Request("https://painel.test/api/rodoviaria", { headers: { cookie } }));
+    assert.equal(errRes.status, 502);
+  } finally {
+    useFallbackReader(null);
+    if (prevLoginUrl === undefined) delete process.env.GEPORT_LOGIN_URL;
+    else process.env.GEPORT_LOGIN_URL = prevLoginUrl;
+  }
 });
 
 test("refreshKinds salva cópia de reserva para equipe e compras após leitura bem-sucedida", async () => {

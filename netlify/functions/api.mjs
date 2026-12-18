@@ -142,12 +142,13 @@ export default async function handler(request) {
     const allowedHosts = [url.host, request.headers.get("host"), request.headers.get("x-forwarded-host")].filter(Boolean);
     if (origin && !allowedHosts.includes(new URL(origin).host)) return json({ error: "Origem não permitida." }, 403);
     try {
-      // ?base=equipe relê só a planilha da equipe, ?base=compras só o Controle de RMS e ?base=producao só as planilhas de Produção; sem parâmetro, navios e indicadores.
+      // ?base=equipe relê só a planilha da equipe, ?base=compras só o Controle de RMS, ?base=producao só Produção e ?base=rodoviaria só Geport Rodoviária.
       const base = url.searchParams.get("base");
       const own = {
         equipe: { kind: "team", action: ACTIONS.refreshTeam },
         compras: { kind: "purchases", action: ACTIONS.readPurchases },
-        producao: { kind: "production", action: ACTIONS.readProduction }
+        producao: { kind: "production", action: ACTIONS.readProduction },
+        rodoviaria: { kind: "road", action: ACTIONS.readRoad }
       }[base];
       const access = await authorize(request, own ? own.action : ACTIONS.refreshData);
       if (!access.allowed) return denied(access, headers);
@@ -160,6 +161,18 @@ export default async function handler(request) {
     }
   }
   if (request.method === "GET" && path === "/api/equipe") return teamData(request);
+  if (request.method === "GET" && path === "/api/rodoviaria") {
+    const access = await authorize(request, ACTIONS.readRoad);
+    if (!access.allowed) return denied(access, headers);
+    try {
+      return json(await loadForServing("road"));
+    } catch (error) {
+      console.error("Falha ao consultar a frente rodoviária no Geport:", error);
+      const cached = await fallbackDataset("road", error);
+      if (cached) return json(cached);
+      return json({ error: `Não foi possível consultar a programação rodoviária: ${error.message}` }, 502);
+    }
+  }
   if (request.method === "GET" && path === "/api/producao") {
     const access = await authorize(request, ACTIONS.readProduction);
     if (!access.allowed) return denied(access, headers);
@@ -196,4 +209,4 @@ export default async function handler(request) {
   return json({ error: "Rota não encontrada." }, 404);
 }
 
-export const config = { path: ["/api/data", "/api/discharge", "/api/producao", "/api/refresh", "/api/equipe", "/api/alertas", "/api/compras"] };
+export const config = { path: ["/api/data", "/api/discharge", "/api/producao", "/api/rodoviaria", "/api/refresh", "/api/equipe", "/api/alertas", "/api/compras"] };

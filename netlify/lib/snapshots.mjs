@@ -12,17 +12,17 @@ import { saveDataset } from "./dataset.mjs";
 /* Sempre uma leitura nova do Google (sem o cache curto em memória de sheets.mjs). */
 const freshSheet = kind => loadSheet(kind, { force: true });
 
-export const KINDS = ["operations", "discharge", "team", "purchases", "production"];
+export const KINDS = ["operations", "discharge", "team", "purchases", "production", "road"];
 /** Bases relidas a cada 6 horas e pelo botão nas abas de indicadores; a equipe tem a própria rotina (1 vez por dia). */
 export const FREQUENT_KINDS = ["operations", "discharge"];
-/** Relidas em toda rodada agendada: as do botão mais o Controle de RMS e Produção. */
-export const SCHEDULED_KINDS = [...FREQUENT_KINDS, "purchases", "production"];
+/** Relidas em toda rodada agendada: as do botão mais Controle de RMS, Produção e Rodoviária. */
+export const SCHEDULED_KINDS = [...FREQUENT_KINDS, "purchases", "production", "road"];
 /** Cliques no botão dentro deste intervalo devolvem a cópia existente. */
 export const MIN_REFRESH_MS = 5 * 60 * 1000;
 /** Se a rotina agendada falhar por muito tempo, o próprio acesso relê a planilha. */
 export const MAX_AGE_MS = 12 * 60 * 60 * 1000;
-/** Validade da cópia por base: a equipe é lida 1 vez por dia (folga de 6 h para a rotina diária). */
-const maxAgeOf = kind => kind === "team" ? 30 * 60 * 60 * 1000 : MAX_AGE_MS;
+/** Validade da cópia por base: a equipe é lida 1 vez por dia; a Rodoviária (Geport) revalida a cada 15 minutos. */
+const maxAgeOf = kind => kind === "team" ? 30 * 60 * 60 * 1000 : kind === "road" ? 15 * 60 * 1000 : MAX_AGE_MS;
 /** Uma leitura em andamento bloqueia outra por até este tempo. */
 const LOCK_MS = 60 * 1000;
 

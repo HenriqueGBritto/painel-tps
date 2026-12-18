@@ -14,7 +14,12 @@ const emptyBase = {
   lineupStart: null,
   lineupDays: null,
   category: "",
-  supplier: ""
+  supplier: "",
+  cargo: "",
+  plate: "",
+  operation: "",
+  roadStatus: "",
+  roadSort: "eta-asc"
 };
 
 test("inicializacao sem parametros volta para a visao padrao inicio limpa", () => {
@@ -74,9 +79,37 @@ test("suporta filtros de ano, mes, categoria e fornecedor em Compras", () => {
   assert.equal(TpsUrlState.serialize({ view: "compras", years: [], months: [], category: "", supplier: "" }), "?aba=compras");
 });
 
+test("suporta filtros e ordenacao da aba Rodoviaria omitindo valores padrao", () => {
+  const query = "?aba=rodoviaria&carga=Min%C3%A9rio&placa=ABC1D23&operacao=Recebimento&situacao=Agendado&de=2026-12-18&ate=2026-12-20&ordem=plate-asc";
+  const parsed = TpsUrlState.parse(query);
+  assert.deepEqual(parsed, {
+    ...emptyBase,
+    view: "rodoviaria",
+    cargo: "Minério",
+    plate: "ABC1D23",
+    operation: "Recebimento",
+    roadStatus: "Agendado",
+    start: "2026-12-18",
+    end: "2026-12-20",
+    roadSort: "plate-asc"
+  });
+  assert.equal(TpsUrlState.serialize(parsed), query);
+
+  const singleDate = TpsUrlState.parse("?aba=rodoviaria&de=2026-12-18&ordem=eta-asc");
+  assert.equal(singleDate.start, "2026-12-18");
+  assert.equal(singleDate.end, null);
+  assert.equal(TpsUrlState.serialize(singleDate), "?aba=rodoviaria&de=2026-12-18");
+
+  const invalidRoad = TpsUrlState.parse("?aba=rodoviaria&de=2026-12-25&ate=2026-12-10&ordem=invalida");
+  assert.equal(invalidRoad.start, null);
+  assert.equal(invalidRoad.end, null);
+  assert.equal(invalidRoad.roadSort, "eta-asc");
+  assert.equal(TpsUrlState.serialize(invalidRoad), "?aba=rodoviaria");
+});
+
 test("ignora valores invalidos e filtros fora da respectiva aba", () => {
   assert.deepEqual(
-    TpsUrlState.parse("?aba=invalida&ano=abc,1999,2026&mes=0,13,5&de=2026-04-10&ate=2026-04-01&navio=X&categoria=Y&fornecedor=Z"),
+    TpsUrlState.parse("?aba=invalida&ano=abc,1999,2026&mes=0,13,5&de=2026-04-10&ate=2026-04-01&navio=X&categoria=Y&fornecedor=Z&placa=ABC1D23"),
     { ...emptyBase, years: [2026], months: [5] }
   );
   assert.deepEqual(
@@ -84,7 +117,7 @@ test("ignora valores invalidos e filtros fora da respectiva aba", () => {
     { ...emptyBase, view: "lineup", lineupStart: null, lineupDays: null }
   );
   assert.equal(
-    TpsUrlState.serialize({ view: "equipe", years: [2026], months: [4], vessel: "MV", category: "A", supplier: "B", lineupStart: "2026-12-20", lineupDays: 20 }),
+    TpsUrlState.serialize({ view: "equipe", years: [2026], months: [4], vessel: "MV", category: "A", supplier: "B", lineupStart: "2026-12-20", lineupDays: 20, plate: "ABC1D23", cargo: "Minério" }),
     "?aba=equipe"
   );
 });

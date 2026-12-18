@@ -58,4 +58,8 @@ test("grava os blocos antes de publicar a referência e lê a versão ativa", as
   const purchasesData = { generatedAt: "2026-12-15T10:00:00.000Z", records: [{ rms: "101", total: 500 }], budget: { byType: {} } };
   await saveDataset(db, "purchases", purchasesData);
   assert.deepEqual(await loadDataset(db, "purchases"), purchasesData);
+
+  const roadData = { generatedAt: "2026-12-18T10:00:00.000Z", origin: "geport-api", totalRecords: 1, records: [{ id: "1", plate: "ABC1D23", cargo: "Minério" }] };
+  await saveDataset(db, "road", roadData);
+  assert.deepEqual(await loadDataset(db, "road"), roadData);
 });

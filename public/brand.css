@@ -105,7 +105,8 @@ h1,h2,h3,h4,.eyebrow,
 .production-hold-detail-head strong,.production-crew-rates strong,.production-forecast-grid strong,
 .export-production-brand strong,.export-production-kpis strong,.export-production-shift-stops>strong,
 .export-production-time-stats strong,.tide-event strong,.drawer-stat strong,
-.home-big-num,.home-vessel-pct,.home-vessel-name,.home-metric strong{font-family:var(--trl-font-titulo)}
+.home-big-num,.home-vessel-pct,.home-vessel-name,.home-metric strong,
+.road-summary-count,.road-card-plate{font-family:var(--trl-font-titulo)}
 
 /* --- Ajustes de largura: a Poppins é mais larga que a fonte anterior --- */
 @media (max-width:520px){

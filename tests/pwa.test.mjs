@@ -74,4 +74,12 @@ test("index.html define aba Inicio padrao e styles.css segue tokens do BrandBook
   const homeBlock = css.slice(start, end);
   assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(homeBlock), "CSS da aba Início não deve usar cores hex literais fora de brand.css");
   assert.ok(homeBlock.includes("var(--trl-vermelho)") && homeBlock.includes("var(--trl-branco)") && homeBlock.includes("var(--trl-cinza-200)"));
+
+  assert.match(html, /data-menu="rodoviaria"/);
+  assert.match(html, /<section id="rodoviaria" class="tab-panel operational-base-panel road-panel">/);
+  const sw = readPublic("sw.js");
+  assert.ok(sw.includes('"/road.css"') && sw.includes('"/road-core.js"') && sw.includes('"/road.js"'), "assets da aba Rodoviária devem estar no shell do sw.js");
+  const roadCss = readPublic("road.css");
+  assert.ok(!/#[0-9a-fA-F]{3,8}|rgb\(|hsl\(/i.test(roadCss), "road.css não deve conter cores literais fora de brand.css");
+  assert.ok(roadCss.includes("var(--trl-vermelho)") && roadCss.includes("var(--trl-texto)"));
 });

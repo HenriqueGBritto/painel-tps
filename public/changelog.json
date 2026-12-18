@@ -1,6 +1,16 @@
 {
-  "version": "v2.5.0",
+  "version": "v2.6.0",
   "releases": [
+    {
+      "version": "v2.6.0",
+      "date": "2026-12-18",
+      "title": "Aba Rodoviária (integração automática Geport)",
+      "notes": [
+        "Nova aba Rodoviária (?aba=rodoviaria) integrada à API do Geport via OAuth2 no servidor, com renovação automática de token, paginação completa e cache/fallback no Firestore.",
+        "Cards de resumo clicáveis por Situação e Tipo de Operação, filtros combináveis (Carga/Material, Placa do Cavalo, Operação, Situação e período/ETA) e visualização responsiva em tabela ordenável no desktop e cards no celular.",
+        "Integração completa com links compartilháveis (TpsUrlState), Busca Global (Ctrl+K / Cmd+K) por placas/cargas e atualização pelo botão Atualizar dados sem recarregar a página."
+      ]
+    },
     {
       "version": "v2.5.0",
       "date": "2026-12-15",
