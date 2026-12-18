@@ -1,6 +1,6 @@
 /* Service Worker do Painel TPS: cache apenas do shell estático e fontes.
    Chamadas /api/*, JSONs dinâmicos (changelog, tábuas de maré) e xlsx.full.min.js vão direto à rede. */
-const CACHE_VERSION = "v2.6.0";
+const CACHE_VERSION = "v2.6.1";
 const CACHE_NAME = `painel-tps-shell-${CACHE_VERSION}`;
 
 const SHELL_ASSETS = [
@@ -66,6 +66,12 @@ self.addEventListener("activate", event => {
   );
 });
 
+const isCodeAsset = pathname =>
+  pathname === "/" ||
+  pathname.endsWith(".html") ||
+  pathname.endsWith(".js") ||
+  pathname.endsWith(".css");
+
 self.addEventListener("fetch", event => {
   const { request } = event;
   if (request.method !== "GET") return;
@@ -83,36 +89,32 @@ self.addEventListener("fetch", event => {
     return;
   }
 
-  if (request.mode === "navigate") {
+  // HTML, JS e CSS sempre vão à rede primeiro para nunca misturar HTML novo com script antigo em cache.
+  if (request.mode === "navigate" || isCodeAsset(url.pathname)) {
     event.respondWith(
-      fetch(request).catch(() => caches.match("/index.html"))
-    );
-    return;
-  }
-
-  if (url.pathname.startsWith("/fonts/") && url.pathname.endsWith(".woff2")) {
-    event.respondWith(
-      caches.match(request).then(cached => cached || fetch(request).then(response => {
+      fetch(request, { cache: "no-cache" }).then(response => {
         if (response.ok && response.type === "basic") {
           const copy = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+          caches.open(CACHE_NAME).then(cache => cache.put(url.pathname, copy));
         }
         return response;
-      }))
+      }).catch(() =>
+        request.mode === "navigate"
+          ? caches.match("/index.html")
+          : caches.match(request, { ignoreSearch: true })
+      )
     );
     return;
   }
 
+  // Assets estáticos (fontes, ícones e logos SVG): cache-first com preenchimento sob demanda.
   event.respondWith(
-    caches.match(request).then(cached => {
-      const refresh = fetch(request).then(response => {
-        if (response.ok && response.type === "basic") {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
-        }
-        return response;
-      }).catch(() => cached);
-      return cached || refresh;
-    })
+    caches.match(request).then(cached => cached || fetch(request).then(response => {
+      if (response.ok && response.type === "basic") {
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+      }
+      return response;
+    }))
   );
 });

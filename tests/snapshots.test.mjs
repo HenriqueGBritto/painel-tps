@@ -116,17 +116,19 @@ test("equipe: a cópia vale por um dia (a rotina relê 1 vez por dia)", async ()
   assert.deepEqual(calls, ["team"], "31 horas depois relê");
 });
 
-test("rotina agendada: equipe só na rodada das 06h UTC; Controle de RMS, Produção e Rodoviária em todas", async () => {
+test("rotina agendada: equipe e Base SOF só na rodada das 06h UTC; Controle de RMS, Produção e Rodoviária em todas", async () => {
   const { kindsForHour } = await import("../netlify/functions/refresh-scheduled.mjs");
-  assert.deepEqual(kindsForHour(6), ["operations", "discharge", "team", "purchases", "production", "road"]);
+  assert.deepEqual(kindsForHour(6), ["operations", "discharge", "team", "purchases", "production", "road", "sof"]);
   assert.deepEqual(kindsForHour(12), ["operations", "discharge", "purchases", "production", "road"]);
 });
 
-test("rodoviaria: validade de 15 minutos no snapshot em cache", () => {
+test("rodoviaria e sof: validades de 15 minutos e 30 horas no snapshot em cache", () => {
   const base = Date.parse("2026-12-18T12:00:00Z");
   const snap = { generatedAt: "2026-12-18T12:00:00Z" };
   assert.equal(isSnapshotStale("road", snap, base + 14 * 60 * 1000), false);
   assert.equal(isSnapshotStale("road", snap, base + 15 * 60 * 1000), true);
+  assert.equal(isSnapshotStale("sof", snap, base + 29 * 60 * 60 * 1000), false);
+  assert.equal(isSnapshotStale("sof", snap, base + 30 * 60 * 60 * 1000), true);
 });
 
 test("API /api/equipe: entrega a cópia guardada da planilha da equipe com o link do arquivo", async () => {

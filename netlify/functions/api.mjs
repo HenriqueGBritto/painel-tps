@@ -148,7 +148,8 @@ export default async function handler(request) {
         equipe: { kind: "team", action: ACTIONS.refreshTeam },
         compras: { kind: "purchases", action: ACTIONS.readPurchases },
         producao: { kind: "production", action: ACTIONS.readProduction },
-        rodoviaria: { kind: "road", action: ACTIONS.readRoad }
+        rodoviaria: { kind: "road", action: ACTIONS.readRoad },
+        sof: { kind: "sof", action: ACTIONS.readSof }
       }[base];
       const access = await authorize(request, own ? own.action : ACTIONS.refreshData);
       if (!access.allowed) return denied(access, headers);

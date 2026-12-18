@@ -1,6 +1,15 @@
 {
-  "version": "v2.6.0",
+  "version": "v2.6.1",
   "releases": [
+    {
+      "version": "v2.6.1",
+      "date": "2026-12-18",
+      "title": "Correções: Navegação Rodoviária e Histórico Completo da Base SOF",
+      "notes": [
+        "Corrigida a abertura da aba Rodoviária via atualização network-first de HTML/JS/CSS no Service Worker, versionamento de scripts críticos e mapeamento explícito sem fallback para o Lineup.",
+        "Restaurado o histórico completo de navios de 2025 e 2026+ nos Indicadores Operacionais (Base SOF) com leitura autenticada direta da aba Base SOF na planilha de indicadores e reserva no Firestore."
+      ]
+    },
     {
       "version": "v2.6.0",
       "date": "2026-12-18",

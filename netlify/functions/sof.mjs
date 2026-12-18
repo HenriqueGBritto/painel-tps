@@ -56,7 +56,7 @@ export default async function handler(request) {
     const [vessels, records] = await Promise.all([sof.allVessels(store), operations()]);
     const mirror = store ? (await store.get(sof.CONFIG, "mirror")) || {} : {};
     const mId = mirrorId();
-    return json({ vessels: vessels.map(v => sof.summaryOf(sof.enrich(v, records))), source: sof.seed().source, operationsAvailable: records.length > 0, canStandardize,
+    return json({ vessels: vessels.map(v => sof.summaryOf(sof.enrich(v, records))), source: sof.seed().source, operationsAvailable: records.length > 0, canStandardize, seedWarning: sof.lastSeedError() || "",
       mirror: { url: mId ? `https://docs.google.com/spreadsheets/d/${mId}/edit` : "", syncedAt: mirror.syncedAt || null, ...(canStandardize ? { error: mirror.error || "" } : {}) } });
   }
   if (reading && route === "navio") {
