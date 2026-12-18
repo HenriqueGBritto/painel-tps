@@ -10,10 +10,17 @@ import { firestore } from "./firebase.mjs";
 import { saveDataset } from "./dataset.mjs";
 
 /* Sempre uma leitura nova do Google (sem o cache curto em memória de sheets.mjs). */
-const freshSheet = kind => loadSheet(kind, { force: true });
+async function freshSheet(kind) {
+  if (kind === "sof") {
+    const ops = (await readSnapshot("operations")) || (await loadForServing("operations").catch(() => null));
+    const operationsRecords = [...(ops?.records || []), ...(ops?.activeRecords || [])];
+    return loadSheet("sof", { force: true, operationsRecords });
+  }
+  return loadSheet(kind, { force: true });
+}
 
-export const KINDS = ["operations", "discharge", "team", "purchases", "production", "road"];
-/** Bases relidas a cada 6 horas e pelo botão nas abas de indicadores; a equipe tem a própria rotina (1 vez por dia). */
+export const KINDS = ["operations", "discharge", "team", "purchases", "production", "road", "sof"];
+/** Bases relidas a cada 6 horas e pelo botão nas abas de indicadores; a equipe e a Base SOF têm rotina diária. */
 export const FREQUENT_KINDS = ["operations", "discharge"];
 /** Relidas em toda rodada agendada: as do botão mais Controle de RMS, Produção e Rodoviária. */
 export const SCHEDULED_KINDS = [...FREQUENT_KINDS, "purchases", "production", "road"];
@@ -21,8 +28,8 @@ export const SCHEDULED_KINDS = [...FREQUENT_KINDS, "purchases", "production", "r
 export const MIN_REFRESH_MS = 5 * 60 * 1000;
 /** Se a rotina agendada falhar por muito tempo, o próprio acesso relê a planilha. */
 export const MAX_AGE_MS = 12 * 60 * 60 * 1000;
-/** Validade da cópia por base: a equipe é lida 1 vez por dia; a Rodoviária (Geport) revalida a cada 15 minutos. */
-const maxAgeOf = kind => kind === "team" ? 30 * 60 * 60 * 1000 : kind === "road" ? 15 * 60 * 1000 : MAX_AGE_MS;
+/** Validade da cópia por base: equipe e Base SOF são lidas 1 vez por dia; Rodoviária revalida em 15 minutos. */
+const maxAgeOf = kind => (kind === "team" || kind === "sof") ? 30 * 60 * 60 * 1000 : kind === "road" ? 15 * 60 * 1000 : MAX_AGE_MS;
 /** Uma leitura em andamento bloqueia outra por até este tempo. */
 const LOCK_MS = 60 * 1000;
 

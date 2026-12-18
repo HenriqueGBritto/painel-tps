@@ -38,7 +38,7 @@
       state.lastData = Math.min(Date.now(), Math.max(0, ...body.vessels.map(v => Date.parse(v.operationEnd || "") || 0)));
       state.loaded = true;
       setupFilters();
-      $("sofStatus").textContent = [body.operationsAvailable ? "" : "Planilha de navios indisponível agora: desatracação e berço vêm só do SOF.", body.mirror?.error ? `Espelho no Google Planilhas não atualizou: ${body.mirror.error}` : ""].filter(Boolean).join(" ");
+      $("sofStatus").textContent = [body.seedWarning || "", body.operationsAvailable ? "" : "Planilha de navios indisponível agora: desatracação e berço vêm só do SOF.", body.mirror?.error ? `Espelho no Google Planilhas não atualizou: ${body.mirror.error}` : ""].filter(Boolean).join(" ");
       render();
     }).catch(error => { $("sofStatus").textContent = error.message; }).finally(() => { state.loading = null; });
     return state.loading;

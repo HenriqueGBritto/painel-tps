@@ -77,8 +77,14 @@ test("index.html define aba Inicio padrao e styles.css segue tokens do BrandBook
 
   assert.match(html, /data-menu="rodoviaria"/);
   assert.match(html, /<section id="rodoviaria" class="tab-panel operational-base-panel road-panel">/);
+  assert.match(html, /src="app\.js\?v=2\.6\.1"/);
+  assert.match(html, /src="road\.js\?v=2\.6\.1"/);
   const sw = readPublic("sw.js");
   assert.ok(sw.includes('"/road.css"') && sw.includes('"/road-core.js"') && sw.includes('"/road.js"'), "assets da aba Rodoviária devem estar no shell do sw.js");
+  assert.match(sw, /cache:\s*"no-cache"/, "HTML/JS/CSS devem ir à rede primeiro no Service Worker");
+  assert.match(sw, /isCodeAsset/, "Service Worker deve tratar HTML/JS/CSS com network-first");
+  const changelog = JSON.parse(readPublic("changelog.json"));
+  assert.equal(changelog.version, "v2.6.1");
   const roadCss = readPublic("road.css");
   assert.ok(!/#[0-9a-fA-F]{3,8}|rgb\(|hsl\(/i.test(roadCss), "road.css não deve conter cores literais fora de brand.css");
   assert.ok(roadCss.includes("var(--trl-vermelho)") && roadCss.includes("var(--trl-texto)"));

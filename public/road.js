@@ -251,6 +251,7 @@
         statusEl.textContent = `Leitura ${body.origin === "fallback" ? "em cache" : "Geport"} de ${formatDt(body.generatedAt)} · ${intFmt.format(body.records?.length || 0)} agendamentos.`;
       }
       render();
+      window.syncUrl?.({ replace: true });
       window.renderDataSeal?.();
       window.refreshExecutiveSummary?.();
       return state.data;

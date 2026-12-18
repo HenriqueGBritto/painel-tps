@@ -10,6 +10,7 @@ import { sheetId, readWorkbookViaApi, downloadWorkbookViaDrive } from "./sheets-
 import { serviceAccount } from "./google-auth.mjs";
 import { loadProductionDataset } from "./production.mjs";
 import { loadRoadDataset } from "./geport.mjs";
+import { SOF_BASE_TAB, SOF_BASE_COLUMNS, parseBaseSofWorkbook } from "./sof-base.mjs";
 
 export { sheetId };
 
@@ -45,6 +46,16 @@ export const SHEETS = {
       "Base Pesagens": [0, 1, 4, 5, 6, 7, 9, 10, 11]
     },
     readOptions: { dense: true, cellDates: true }
+  },
+  sof: {
+    env: "TPS_SHEET_DISCHARGE",
+    label: "Base - Indicadores Operacionais TPS",
+    fileName: "Base - Indicadores Operacionais TPS",
+    editUrl: true,
+    api: true,
+    tabs: [SOF_BASE_TAB],
+    columns: { [SOF_BASE_TAB]: SOF_BASE_COLUMNS },
+    readOptions: { dense: true, cellDates: false }
   },
   // Equipe TPS (.xlsx no Drive). Lida 1 vez por dia ou pelo botão.
   team: {
@@ -110,7 +121,7 @@ function attachLineup(workbook, { lineupBytes = null, lineupWorkbook = null } = 
   return workbook;
 }
 
-export function parseSheet(kind, bytes, fetchedAt = new Date(), { lineupBytes = null, lineupWorkbook = null, allowMissingLineup = false } = {}) {
+export function parseSheet(kind, bytes, fetchedAt = new Date(), { lineupBytes = null, lineupWorkbook = null, allowMissingLineup = false, operationsRecords = [] } = {}) {
   const config = SHEETS[kind];
   // Só os valores interessam: pular texto formatado, HTML e fórmulas deixa a leitura bem mais rápida.
   let workbook;
@@ -128,20 +139,22 @@ export function parseSheet(kind, bytes, fetchedAt = new Date(), { lineupBytes = 
       ? { SheetNames: [], Sheets: {} }
       : XLSX.read(bytes, { type: "array", sheets, cellText: false, cellHTML: false, cellFormula: false, ...config.readOptions });
   }
-  return parseWorkbook(kind, workbook, fetchedAt, { lineupBytes, lineupWorkbook, allowMissingLineup });
+  return parseWorkbook(kind, workbook, fetchedAt, { lineupBytes, lineupWorkbook, allowMissingLineup, operationsRecords });
 }
 
 /** Planilha já aberta (da API ou do .xlsx autenticado no Drive) → dados do painel. */
-export function parseWorkbook(kind, workbook, fetchedAt = new Date(), { lineupBytes = null, lineupWorkbook = null, allowMissingLineup = false } = {}) {
+export function parseWorkbook(kind, workbook, fetchedAt = new Date(), { lineupBytes = null, lineupWorkbook = null, allowMissingLineup = false, operationsRecords = [] } = {}) {
   const config = SHEETS[kind];
   const source = `${config.label} (Google Planilhas)`;
   const data = kind === "purchases"
     ? parsePurchasesWorkbook(workbook, source)
     : kind === "team"
       ? parseTeamWorkbook(workbook, source)
-      : kind === "operations"
-        ? parseOperationsWorkbook(attachLineup(workbook, { lineupBytes, lineupWorkbook }), source, { allowMissingLineup })
-        : parseDischargeWorkbook(workbook, source, fetchedAt.getTime());
+      : kind === "sof"
+        ? parseBaseSofWorkbook(workbook, { operationsRecords, fetchedAt })
+        : kind === "operations"
+          ? parseOperationsWorkbook(attachLineup(workbook, { lineupBytes, lineupWorkbook }), source, { allowMissingLineup })
+          : parseDischargeWorkbook(workbook, source, fetchedAt.getTime());
   if (kind === "discharge" && !data.dischargeDays.length) throw new Error("Nenhuma descarga concluída foi encontrada na planilha.");
   data.generatedAt = fetchedAt.toISOString();
   data.origin = "google-sheets";
@@ -152,7 +165,7 @@ export function parseWorkbook(kind, workbook, fetchedAt = new Date(), { lineupBy
 const cache = new Map();
 
 /** Lê e interpreta a planilha via conta de serviço (somente leitura), com cache curto na memória da função. */
-export async function loadSheet(kind, { fetcher = fetch, now = Date.now, force = false, timeout, env = process.env } = {}) {
+export async function loadSheet(kind, { fetcher = fetch, now = Date.now, force = false, timeout, env = process.env, operationsRecords = [] } = {}) {
   if (kind === "production") {
     const cached = cache.get(kind);
     if (!force && cached && now() - cached.at < CACHE_MS) return cached.data;
@@ -175,7 +188,7 @@ export async function loadSheet(kind, { fetcher = fetch, now = Date.now, force =
   if (!account) throw new Error("Conta de serviço não configurada (FIREBASE_SERVICE_ACCOUNT_JSON).");
 
   const extraId = kind === "operations" ? lineupId(env) : null;
-  const key = `${id}|${extraId || ""}`;
+  const key = kind === "sof" ? `${id}|${operationsRecords.length}` : `${id}|${extraId || ""}`;
   const cached = cache.get(kind);
   if (!force && cached && cached.id === key && now() - cached.at < CACHE_MS) return cached.data;
 
@@ -202,12 +215,12 @@ export async function loadSheet(kind, { fetcher = fetch, now = Date.now, force =
       lineupWarning = `Planilha de Lineup não configurada: defina ${config.lineup.fallbackEnv} ou ${config.lineup.env} no Netlify.`;
     }
     const allowMissingLineup = kind === "operations" && (Boolean(lineupWarning) || !extraId);
-    data = parseWorkbook(kind, workbook, new Date(now()), { lineupWorkbook, allowMissingLineup });
+    data = parseWorkbook(kind, workbook, new Date(now()), { lineupWorkbook, allowMissingLineup, operationsRecords });
     data.sheetUrl = sheetUrl(kind, env);
     if (lineupWarning) data.lineupWarning = lineupWarning;
   } else {
     const bytes = await downloadWorkbookViaDrive(id, { account, fetchImpl: fetcher, now: now(), timeout, label: config.label });
-    data = parseSheet(kind, bytes, new Date(now()));
+    data = parseSheet(kind, bytes, new Date(now()), { operationsRecords });
     data.sheetUrl = sheetUrl(kind, env);
   }
   console.log(`Planilha ${kind} interpretada em ${Date.now() - parseStarted} ms.`);

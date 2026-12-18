@@ -62,4 +62,8 @@ test("grava os blocos antes de publicar a referência e lê a versão ativa", as
   const roadData = { generatedAt: "2026-12-18T10:00:00.000Z", origin: "geport-api", totalRecords: 1, records: [{ id: "1", plate: "ABC1D23", cargo: "Minério" }] };
   await saveDataset(db, "road", roadData);
   assert.deepEqual(await loadDataset(db, "road"), roadData);
+
+  const sofData = { source: "Base SOF", generatedAt: "2026-12-18T10:00:00.000Z", vessels: [{ id: "base-001", vessel: "NAVIO 2025", events: [] }], dictionary: {} };
+  await saveDataset(db, "sof", sofData);
+  assert.deepEqual(await loadDataset(db, "sof"), sofData);
 });

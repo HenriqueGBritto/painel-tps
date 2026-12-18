@@ -6,7 +6,13 @@
    nomes de navios, berços, clientes e cargas passam por um de-para. O texto original de cada ocorrência é mantido. */
 import { existsSync, readFileSync } from "node:fs";
 import standards from "./sof-standards.json" with { type: "json" };
+import { loadForServing } from "./snapshots.mjs";
+import { firestore } from "./firebase.mjs";
+import { loadDataset } from "./dataset.mjs";
+import { matchOperation } from "./sof-base.mjs";
 import "../../public/sof-core.js";
+
+export { matchOperation };
 
 export const Sof = globalThis.TpsSof;
 export const VESSELS = "sofVessels";
@@ -54,18 +60,120 @@ function withReason(event, std) {
 /** Valor padronizado por um de-para (comparação em maiúsculas); sem entrada, fica o próprio valor. */
 const mapped = (map, value) => { const v = String(value ?? "").trim(); return v.toUpperCase() in map ? map[v.toUpperCase()] : v; };
 
+const SEED_TTL_MS = 15 * 60 * 1000;
+const EMPTY_SEED = Object.freeze({ source: "Base SOF", generatedAt: null, vessels: [], dictionary: {} });
+let seedOverride = undefined;
 let seedCache = null;
-/** Histórico da Base SOF, com a chave de cada descrição já calculada e os nomes de navio padronizados. */
-export function seed() {
-  if (seedCache) return seedCache;
-  let raw = { source: "Base SOF", generatedAt: null, vessels: [], dictionary: {} };
+let seedError = "";
+let seedLoader = null;
+let seedFallbackLoader = null;
+let seedInFlight = null;
+
+function hydrateSeed(raw) {
+  const base = raw && typeof raw === "object" ? raw : EMPTY_SEED;
+  return {
+    ...base,
+    source: base.source || "Base SOF",
+    dictionary: base.dictionary && typeof base.dictionary === "object" ? base.dictionary : {},
+    vessels: (base.vessels || [])
+      .filter(v => !removedIds.has(v.id))
+      .map(vessel => ({ ...renamed(vessel), events: (vessel.events || []).map(e => expandEvent(e)) }))
+  };
+}
+
+function readLocalSeed() {
   try {
     const path = new URL("./initial-sof.json", import.meta.url);
-    if (existsSync(path)) raw = JSON.parse(readFileSync(path, "utf8"));
+    if (existsSync(path)) return JSON.parse(readFileSync(path, "utf8"));
   } catch { /* snapshot inicial opcional fora do repositório */ }
-  return seedCache = { ...raw, vessels: (raw.vessels || []).filter(v => !removedIds.has(v.id)).map(vessel => ({ ...renamed(vessel), events: (vessel.events || []).map(e => expandEvent(e)) })) };
+  return null;
 }
-export function useSeed(value) { seedCache = value; }
+
+/** Visão síncrona do histórico já carregado (para compatibilidade com testes e leitura de source). */
+export function seed() {
+  if (seedOverride !== undefined) return seedOverride;
+  if (seedCache?.value) return seedCache.value;
+  const local = readLocalSeed();
+  if (local) {
+    const hydrated = hydrateSeed(local);
+    seedCache = { value: hydrated, at: Date.now() };
+    return hydrated;
+  }
+  return EMPTY_SEED;
+}
+
+export function useSeed(value) {
+  seedOverride = value ? hydrateSeed(value) : undefined;
+  seedCache = null;
+  seedError = "";
+  seedInFlight = null;
+}
+
+export function useSeedLoader(loader, fallbackLoader = null) {
+  seedLoader = loader || null;
+  seedFallbackLoader = fallbackLoader || null;
+  seedCache = null;
+  seedError = "";
+  seedInFlight = null;
+}
+
+export function lastSeedError() {
+  return seedError;
+}
+
+/** Histórico da Base SOF: prefere initial-sof.json local quando existir; no Netlify lê via Blobs/Google + fallback Firestore. */
+export async function ensureSeed({ force = false } = {}) {
+  if (seedOverride !== undefined) return seedOverride;
+  if (!force && seedCache && Date.now() - seedCache.at < SEED_TTL_MS && seedCache.value.vessels.length > 0) {
+    return seedCache.value;
+  }
+  const local = readLocalSeed();
+  if (local) {
+    const hydrated = hydrateSeed(local);
+    seedCache = { value: hydrated, at: Date.now() };
+    seedError = "";
+    return hydrated;
+  }
+  if (!force && seedInFlight) return seedInFlight;
+
+  seedInFlight = (async () => {
+    try {
+      let raw = null;
+      try {
+        raw = seedLoader ? await seedLoader() : await loadForServing("sof");
+        seedError = "";
+      } catch (primaryError) {
+        console.error("SOF: falha ao carregar a aba Base SOF:", primaryError);
+        let backup = null;
+        const canReadFirestore = Boolean(
+          seedFallbackLoader ||
+          (process.env.FIREBASE_SERVICE_ACCOUNT_JSON && process.env.TPS_AUTH_MEMORY !== "1" && process.env.TPS_ACTIVITIES_MEMORY !== "1")
+        );
+        if (canReadFirestore) {
+          try {
+            backup = seedFallbackLoader ? await seedFallbackLoader() : await loadDataset(firestore(), "sof");
+          } catch { backup = null; }
+        }
+        if (backup && Array.isArray(backup.vessels) && backup.vessels.length > 0) {
+          raw = { ...backup, origin: "fallback", fallbackReason: primaryError?.message || "Falha na leitura." };
+          seedError = `Histórico Base SOF em cache (${primaryError?.message || "falha ao consultar a planilha"}).`;
+        } else {
+          seedError = `Histórico Base SOF indisponível agora (${primaryError?.message || "falha na leitura"}).`;
+          return EMPTY_SEED;
+        }
+      }
+      const hydrated = hydrateSeed(raw);
+      if (hydrated.vessels.length > 0) {
+        seedCache = { value: hydrated, at: Date.now() };
+      }
+      return hydrated;
+    } finally {
+      seedInFlight = null;
+    }
+  })();
+
+  return seedInFlight;
+}
 
 /** Nome padronizado; o nome antigo fica em originalName para achar o navio na planilha de navios. */
 function renamed(vessel) {
@@ -138,14 +246,14 @@ export function vesselId(vessel) {
 /** Histórico + enviados. Um enviado com o mesmo navio e início (±2 dias) de um do histórico o substitui. */
 export async function allVessels(store, std) {
   std ||= await standardsOf(store);
-  const sent = store ? await store.list(VESSELS) : [];
+  const [sent, baseSeed] = await Promise.all([store ? store.list(VESSELS) : [], ensureSeed()]);
   const removed = new Set(sent.filter(v => v.deleted && v.replaces).map(v => v.replaces));
-  const seeded = new Map(seed().vessels.map(v => [v.id, v]));
+  const seeded = new Map(baseSeed.vessels.map(v => [v.id, v]));
   const uploaded = sent.filter(v => !v.deleted && !removedIds.has(v.id)).map(v => ({ ...renamed(v), ...fixedTons(v, seeded.get(v.replaces)), source: "sof", events: (v.events || []).map(e => expandEvent(e, std)) }));
   const sameName = (a, b) => [a.vessel, a.originalName].some(x => x && [b.vessel, b.originalName].some(y => y && Sof.vesselKey(x) === Sof.vesselKey(y)));
   const replaced = vessel => uploaded.some(u => sameName(u, vessel) && Math.abs(Date.parse(u.operationStart) - Date.parse(vessel.operationStart)) < 2 * 86400000);
   const edited = new Set(uploaded.map(u => u.replaces).filter(Boolean));
-  let history = seed().vessels.filter(v => !removed.has(v.id) && !edited.has(v.id) && !replaced(v));
+  let history = baseSeed.vessels.filter(v => !removed.has(v.id) && !edited.has(v.id) && !replaced(v));
   // O histórico já vem com os padrões do arquivo; o que foi mudado no painel é aplicado por cima.
   if (std !== BASE) history = history.map(v => ({ ...v, events: v.events.map(e => withReason(e, std)) }));
   return [...history, ...uploaded].sort((a, b) => a.operationStart.localeCompare(b.operationStart));
@@ -155,31 +263,6 @@ export async function allVessels(store, std) {
     errado da Base SOF; sem o usuário ter mudado o peso, vale o corrigido. */
 function fixedTons(edit, base) {
   return base && base.tonsBase !== undefined && edit.tons === base.tonsBase ? { tons: base.tons, invoiceTons: base.invoiceTons } : {};
-}
-
-/** Navio da planilha de navios com o mesmo nome e atracação/início mais próximos (até 5 dias). */
-export function matchOperation(vessel, records) {
-  const key = Sof.vesselKey(vessel.vessel);
-  if (!key) return null;
-  // A planilha de navios pode ainda usar o nome antigo (com operação, mês ou erro de digitação).
-  if (vessel.originalName) return matchOperation({ ...vessel, originalName: "" }, records) || matchOperation({ ...vessel, vessel: vessel.originalName, originalName: "" }, records);
-  const when = Date.parse(vessel.berthStart || vessel.operationStart);
-  // Mesma escala em duas linhas (importação e exportação): vale a de início de operação mais próximo, não a primeira.
-  // A operação escrita na Base SOF às vezes está trocada, então ela só desempata.
-  const operationWhen = Date.parse(vessel.operationStart || "");
-  const start = r => {
-    if (!Number.isFinite(operationWhen)) return 0;
-    const at = Date.parse(r.operationStart || "");
-    return Number.isFinite(at) ? Math.abs(at - operationWhen) : Infinity;
-  };
-  const other = r => vessel.operation && r.operation !== vessel.operation ? 1 : 0;
-  const near = records.filter(r => {
-    const k = Sof.vesselKey(r.vessel);
-    return k && (k === key || (Math.min(k.length, key.length) >= 5 && (k.startsWith(key) || key.startsWith(k))));
-  }).map(r => ({ r, gap: Math.abs(Date.parse(r.berthStart || r.operationStart || "") - when), start: start(r) }))
-    .filter(x => Number.isFinite(x.gap) && x.gap < 5 * 86400000)
-    .sort((a, b) => (a.start - b.start) || a.gap - b.gap || other(a.r) - other(b.r));
-  return near[0]?.r || null;
 }
 
 /** Completa com a planilha de navios (desatracação sempre preferida, berço, cliente e atracação) e padroniza berço, cliente e carga. */
@@ -219,8 +302,8 @@ export function exportOf(vessel) {
 /** Histórico + o que foi aprendido/fixado no painel. Descrição com motivo padrão fica fixa no responsável do motivo. */
 export async function dictionary(store, std) {
   std ||= await standardsOf(store);
-  const saved = store ? await store.get(CONFIG, "dictionary") : null;
-  const merged = JSON.parse(JSON.stringify(seed().dictionary));
+  const [saved, baseSeed] = await Promise.all([store ? store.get(CONFIG, "dictionary") : null, ensureSeed()]);
+  const merged = JSON.parse(JSON.stringify(baseSeed.dictionary || {}));
   for (const [key, entry] of Object.entries(saved?.entries || {})) {
     const target = merged[key] ||= { counts: {}, text: entry.text || key };
     for (const [name, count] of Object.entries(entry.counts || {})) target.counts[name] = (target.counts[name] || 0) + count;
@@ -254,9 +337,10 @@ export async function fixResponsible(store, key, responsible, actor) {
   if (!clean) return { error: "Descrição inválida." };
   const reason = reasonOf(clean, await standardsOf(store));
   if (reason) return { error: `Essa descrição segue o motivo padrão "${reason.text}", que é sempre ${Sof.RESPONSIBLE_LABELS[reason.responsible]}.` };
-  const saved = (await store.get(CONFIG, "dictionary")) || { entries: {} };
-  const entries = saved.entries || {};
-  const entry = entries[clean] ||= { counts: {}, text: seed().dictionary[clean]?.text || clean };
+  const [saved, baseSeed] = await Promise.all([(store.get(CONFIG, "dictionary")), ensureSeed()]);
+  const dict = saved || { entries: {} };
+  const entries = dict.entries || {};
+  const entry = entries[clean] ||= { counts: {}, text: baseSeed.dictionary[clean]?.text || clean };
   if (name) Object.assign(entry, { fixed: name, fixedBy: actor?.name || "", fixedAt: new Date().toISOString() });
   else { delete entry.fixed; delete entry.fixedBy; delete entry.fixedAt; }
   await store.set(CONFIG, "dictionary", { entries, updatedAt: new Date().toISOString() });

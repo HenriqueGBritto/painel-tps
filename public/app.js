@@ -325,6 +325,17 @@ function openCardDetails(kind){
 function setupCardDetails(){document.querySelectorAll(".kpi-action").forEach(card=>{const open=()=>openCardDetails(card.dataset.detail);card.addEventListener("click",open);card.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();open()}})})}
 function closeDrawer(){state.activeDrawer=null;$("vesselDrawer").classList.remove("open");$("drawerBackdrop").classList.remove("open");$("vesselDrawer").setAttribute("aria-hidden","true");document.body.style.overflow=""}
 
+function resolveVisiblePanel(){
+  if(state.menu==="inicio")return "inicio";
+  if(state.menu==="indicadores")return ["descarga","pesagem"].includes(state.indicator)?state.indicator:"sof";
+  if(state.menu==="acessos")return "acessos";
+  if(state.menu==="compras")return "compras";
+  if(state.menu==="rodoviaria")return "rodoviaria";
+  if(state.menu==="producao")return "producao";
+  if(state.menu==="equipe")return "equipe";
+  if(state.menu==="lineup")return state.lineupView==="mares"?"mares":"lineup";
+  return "inicio";
+}
 function activateNavigation(){
   const indicatorMenu=state.menu==="indicadores";
   $("indicatorNav").hidden=!indicatorMenu;$("lineupNav").hidden=state.menu!=="lineup";$("teamNav").hidden=state.menu!=="equipe";
@@ -334,7 +345,7 @@ function activateNavigation(){
   document.querySelectorAll("[data-indicator]").forEach(button=>{const active=button.dataset.indicator===state.indicator;button.classList.toggle("active",active);active?button.setAttribute("aria-current","page"):button.removeAttribute("aria-current")});
   document.querySelectorAll("[data-lineup]").forEach(button=>{const active=button.dataset.lineup===state.lineupView;button.classList.toggle("active",active);active?button.setAttribute("aria-current","page"):button.removeAttribute("aria-current")});
   document.querySelectorAll("[data-team]").forEach(button=>{const active=button.dataset.team===state.teamView;button.classList.toggle("active",active);active?button.setAttribute("aria-current","page"):button.removeAttribute("aria-current")});
-  const visible=state.menu==="inicio"?"inicio":indicatorMenu?(["descarga","pesagem"].includes(state.indicator)?state.indicator:"sof"):state.menu==="acessos"?"acessos":state.menu==="compras"?"compras":state.menu==="rodoviaria"?"rodoviaria":state.menu==="producao"?"producao":state.menu==="equipe"?"equipe":(state.lineupView==="mares"?"mares":"lineup");
+  const visible=resolveVisiblePanel();
   document.querySelectorAll(".tab-panel").forEach(panel=>panel.classList.toggle("active",panel.id===visible));
   document.body.dataset.indicator=state.indicator;
   $("generalTitle").querySelector("h2").textContent=state.indicator==="ocupacao"?"Ocupação de berço":"Operacional";
@@ -367,7 +378,7 @@ function setupNavigation(){
     menuButton.title=open?"Fechar menu":"Abrir menu";
   };
   const closeMenu=()=>{clearTimeout(closeTimer);pinned=false;hovered=false;syncMenu()};
-  document.querySelector(".side-nav").addEventListener("click",event=>{const toggle=event.target.closest(".side-group-toggle");if(toggle){setSideGroupOpen(toggle.closest(".side-group"),toggle.getAttribute("aria-expanded")!=="true");return}const button=event.target.closest("[data-menu]");if(!button)return;state.menu=button.dataset.menu;activateNavigation();closeMenu();menuButton.focus({preventScroll:true})});
+  document.querySelector(".side-nav").addEventListener("click",event=>{const toggle=event.target.closest(".side-group-toggle");if(toggle){setSideGroupOpen(toggle.closest(".side-group"),toggle.getAttribute("aria-expanded")!=="true");return}const button=event.target.closest("[data-menu]");if(!button)return;const menu=button.dataset.menu;if(menu!=="inicio"&&!canView(menu==="indicadores"?state.indicator:menu))return;state.menu=menu;activateNavigation();closeMenu();menuButton.focus({preventScroll:true})});
   $("indicatorNav").addEventListener("click",event=>{const button=event.target.closest("[data-indicator]");if(!button)return;state.indicator=button.dataset.indicator;activateNavigation()});
   $("lineupNav").addEventListener("click",event=>{const button=event.target.closest("[data-lineup]");if(!button)return;state.lineupView=button.dataset.lineup;activateNavigation()});
   $("teamNav").addEventListener("click",event=>{const button=event.target.closest("[data-team]");if(!button)return;state.teamView=button.dataset.team;activateNavigation()});
@@ -705,7 +716,7 @@ function syncUrl({replace=false}={}){
   if((view==="descarga"||view==="pesagem")&&window.dischargePanel?.isLoading?.())return;
   if(view==="producao"&&window.productionPanel?.isLoading?.())return;
   if(view==="compras"&&window.purchasesPanel?.isLoading?.())return;
-  if(view==="rodoviaria"&&window.roadPanel?.isLoading?.())return;
+  if(view==="rodoviaria"&&urlState.pending?.view==="rodoviaria"&&window.roadPanel?.isLoading?.())return;
   const query=TpsUrlState.serialize(currentUrlView());
   if(query===location.search)return;
   const next=`${location.pathname}${query}${location.hash}`;
@@ -996,6 +1007,13 @@ function registerServiceWorker(){
   if(!("serviceWorker" in navigator))return;
   const isLocal=["localhost","127.0.0.1"].includes(location.hostname);
   if(location.protocol!=="https:"&&!isLocal)return;
+  const hadController=Boolean(navigator.serviceWorker.controller);
+  let reloaded=false;
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{
+    if(!hadController||reloaded)return;
+    reloaded=true;
+    location.reload();
+  });
   navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"}).catch(()=>{ /* SW opcional */ });
 }
 
