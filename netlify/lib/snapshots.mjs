@@ -8,6 +8,7 @@ import { loadSheet } from "./sheets.mjs";
 import { withChangeLog } from "./changes.mjs";
 import { firestore } from "./firebase.mjs";
 import { saveDataset } from "./dataset.mjs";
+import { defaultRoadDateRange } from "./geport.mjs";
 
 /* Sempre uma leitura nova do Google (sem o cache curto em memória de sheets.mjs). */
 async function freshSheet(kind) {
@@ -58,7 +59,16 @@ function store() {
 }
 
 const ageOf = (snapshot, now) => now - Date.parse(snapshot?.generatedAt || 0);
-export const isSnapshotStale = (kind, snapshot, now = Date.now()) => !snapshot || ageOf(snapshot, now) >= maxAgeOf(kind);
+export const isSnapshotStale = (kind, snapshot, now = Date.now()) => {
+  if (!snapshot || ageOf(snapshot, now) >= maxAgeOf(kind)) return true;
+  if (kind === "road") {
+    const expected = defaultRoadDateRange(now);
+    if (!snapshot.dateRange || snapshot.dateRange.start !== expected.start || snapshot.dateRange.end !== expected.end) {
+      return true;
+    }
+  }
+  return false;
+};
 
 export async function readSnapshot(kind) {
   return store().get(`snapshot-${kind}`);
@@ -140,7 +150,7 @@ export async function requestRefresh({ loader = freshSheet, now = Date.now, kind
  */
 export async function loadForServing(kind, { loader = freshSheet, now = Date.now } = {}) {
   const snapshot = await readSnapshot(kind);
-  if (snapshot && ageOf(snapshot, now()) < maxAgeOf(kind)) return snapshot;
+  if (!isSnapshotStale(kind, snapshot, now())) return snapshot;
   try {
     return await saveSnapshot(kind, await loader(kind), snapshot);
   } catch (error) {

@@ -110,6 +110,18 @@
 .road-filters .road-clear-wrap {
   display: flex;
   align-items: flex-end;
+  gap: 8px;
+}
+.road-filters .road-apply-btn {
+  background: var(--trl-vermelho);
+  color: var(--trl-branco);
+  border-color: var(--trl-vermelho);
+  font-weight: 600;
+}
+.road-filters .road-apply-btn:hover,
+.road-filters .road-apply-btn:focus-visible {
+  background: var(--trl-preto);
+  border-color: var(--trl-preto);
 }
 
 .road-table {
@@ -258,7 +270,8 @@
     width: 100%;
   }
   .road-filters .road-clear-wrap button {
-    width: 100%;
+    flex: 1 1 0;
+    min-width: 0;
   }
 }
 @media (max-width: 480px) {

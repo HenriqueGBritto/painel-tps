@@ -122,13 +122,18 @@ test("rotina agendada: equipe e Base SOF só na rodada das 06h UTC; Controle de 
   assert.deepEqual(kindsForHour(12), ["operations", "discharge", "purchases", "production", "road"]);
 });
 
-test("rodoviaria e sof: validades de 15 minutos e 30 horas no snapshot em cache", () => {
+test("rodoviaria e sof: validades de 15 minutos, troca de janela D-1..D+2 e 30 horas no snapshot em cache", async () => {
+  const { defaultRoadDateRange } = await import("../netlify/lib/geport.mjs");
   const base = Date.parse("2026-12-18T12:00:00Z");
-  const snap = { generatedAt: "2026-12-18T12:00:00Z" };
-  assert.equal(isSnapshotStale("road", snap, base + 14 * 60 * 1000), false);
-  assert.equal(isSnapshotStale("road", snap, base + 15 * 60 * 1000), true);
-  assert.equal(isSnapshotStale("sof", snap, base + 29 * 60 * 60 * 1000), false);
-  assert.equal(isSnapshotStale("sof", snap, base + 30 * 60 * 60 * 1000), true);
+  const expectedRange = defaultRoadDateRange(base);
+  const roadSnap = { generatedAt: "2026-12-18T12:00:00Z", dateRange: expectedRange };
+  const sofSnap = { generatedAt: "2026-12-18T12:00:00Z" };
+  assert.equal(isSnapshotStale("road", roadSnap, base + 14 * 60 * 1000), false);
+  assert.equal(isSnapshotStale("road", roadSnap, base + 15 * 60 * 1000), true);
+  assert.equal(isSnapshotStale("road", { generatedAt: "2026-12-18T12:00:00Z" }, base + 1000), true, "snapshot sem dateRange deve atualizar");
+  assert.equal(isSnapshotStale("road", { generatedAt: "2026-12-18T12:00:00Z", dateRange: { start: "2026-12-01", end: "2026-12-04" } }, base + 1000), true, "snapshot de outro período deve atualizar");
+  assert.equal(isSnapshotStale("sof", sofSnap, base + 29 * 60 * 60 * 1000), false);
+  assert.equal(isSnapshotStale("sof", sofSnap, base + 30 * 60 * 60 * 1000), true);
 });
 
 test("API /api/equipe: entrega a cópia guardada da planilha da equipe com o link do arquivo", async () => {
@@ -144,20 +149,25 @@ test("API /api/equipe: entrega a cópia guardada da planilha da equipe com o lin
   assert.equal(body.files[0].name, "Planilha da equipe TPS");
 });
 
-test("API /api/rodoviaria: exige permissao e usa fallback Firestore quando Geport falha", async () => {
+test("API /api/rodoviaria: exige permissao, valida datas e usa fallback Firestore quando Geport falha", async () => {
   const { default: handler, useFallbackReader } = await import("../netlify/functions/api.mjs");
   const { sessionCookie } = await import("./auth-helper.mjs");
   const deniedCookie = (await sessionCookie({ permissions: ["indicadores"] })).cookie;
   assert.equal((await handler(new Request("https://painel.test/api/rodoviaria", { headers: { cookie: deniedCookie } }))).status, 403);
 
   const { cookie } = await sessionCookie({ permissions: ["rodoviaria"] });
+  const invalidDateRes = await handler(new Request("https://painel.test/api/rodoviaria?data_inicio=18-12-2026", { headers: { cookie } }));
+  assert.equal(invalidDateRes.status, 400);
+  const invertedRangeRes = await handler(new Request("https://painel.test/api/rodoviaria?data_inicio=2026-12-22&data_termino=2026-12-18", { headers: { cookie } }));
+  assert.equal(invertedRangeRes.status, 400);
+
   const prevLoginUrl = process.env.GEPORT_LOGIN_URL;
   process.env.GEPORT_LOGIN_URL = "";
   try {
     useFallbackReader(async kind => kind === "road"
       ? { generatedAt: "2026-12-18T11:30:00Z", source: "Geport · Frentes Rodoviárias", records: [{ id: "99", plate: "AAA0A00", cargo: "Minério" }] }
       : null);
-    const fallbackRes = await handler(new Request("https://painel.test/api/rodoviaria", { headers: { cookie } }));
+    const fallbackRes = await handler(new Request("https://painel.test/api/rodoviaria?data_inicio=2026-12-17&data_termino=2026-12-20", { headers: { cookie } }));
     assert.equal(fallbackRes.status, 200);
     const fallbackBody = await fallbackRes.json();
     assert.equal(fallbackBody.origin, "fallback");

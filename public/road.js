@@ -19,17 +19,31 @@
     return Number.isNaN(parsed.getTime()) ? "—" : dateTimeFmt.format(parsed).replace(",", "");
   };
 
+  const defaultRange = () => R.defaultDateRange?.() || { start: "", end: "" };
+  const initialRange = defaultRange();
+  const isCustomDateRange = (start = state.filter.start, end = state.filter.end) => {
+    const def = defaultRange();
+    return (start || def.start) !== def.start || (end || def.end) !== def.end;
+  };
+  const brDay = isoDay => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDay || "");
+    return match ? `${match[3]}/${match[2]}/${match[1]}` : (isoDay || "");
+  };
+
   const state = {
     data: null,
     loading: null,
+    loadingRange: null,
+    reqToken: null,
+    loadedRange: null,
     ready: false,
     filter: {
       cargo: "",
       plate: "",
       operation: "",
       status: "",
-      start: "",
-      end: "",
+      start: initialRange.start,
+      end: initialRange.end,
       sort: "eta-asc"
     }
   };
@@ -86,7 +100,13 @@
   function render() {
     if (!state.data) return;
     const allRecords = state.data.records || [];
-    const filtered = R.sortRecords(R.filterRecords(allRecords, state.filter), state.filter.sort);
+    const serverFilteredSameRange = state.data.origin !== "fallback"
+      && state.data.dateRange?.start === state.filter.start
+      && state.data.dateRange?.end === state.filter.end;
+    const filterInput = serverFilteredSameRange
+      ? { ...state.filter, start: "", end: "" }
+      : state.filter;
+    const filtered = R.sortRecords(R.filterRecords(allRecords, filterInput), state.filter.sort);
     const allSummary = R.summarize(allRecords);
     const filteredSummary = R.summarize(filtered);
 
@@ -176,10 +196,33 @@
   function ensureSetup() {
     if (state.ready) return;
     state.ready = true;
+    syncFilterInputs();
     const apply = updater => () => {
       updater();
       render();
       window.syncUrl?.({ replace: true });
+    };
+    const runDateQuery = ({ force = false } = {}) => {
+      const def = defaultRange();
+      const start = ($("roadStart")?.value || "").trim() || def.start;
+      const end = ($("roadEnd")?.value || "").trim() || def.end;
+      state.filter.start = start;
+      state.filter.end = end;
+      if ($("roadStart") && !$("roadStart").value) $("roadStart").value = start;
+      if ($("roadEnd") && !$("roadEnd").value) $("roadEnd").value = end;
+      window.syncUrl?.({ replace: true });
+      if (start > end) {
+        const statusEl = $("roadStatus");
+        if (statusEl) {
+          statusEl.classList.add("is-error");
+          statusEl.textContent = "A data inicial não pode ser maior que a data final.";
+        }
+        render();
+        return;
+      }
+      const rangeChanged = state.loadedRange?.start !== start || state.loadedRange?.end !== end;
+      if (force || rangeChanged) load(force, { start, end, refreshApi: force });
+      else render();
     };
     $("roadCargo")?.addEventListener("change", apply(() => { state.filter.cargo = $("roadCargo").value; }));
     $("roadOperation")?.addEventListener("change", apply(() => { state.filter.operation = $("roadOperation").value; }));
@@ -193,14 +236,18 @@
         window.syncUrl?.({ replace: true });
       }
     });
-    $("roadStart")?.addEventListener("change", apply(() => { state.filter.start = $("roadStart").value; }));
-    $("roadEnd")?.addEventListener("change", apply(() => { state.filter.end = $("roadEnd").value; }));
+    $("roadStart")?.addEventListener("change", () => runDateQuery({ force: false }));
+    $("roadEnd")?.addEventListener("change", () => runDateQuery({ force: false }));
+    $("roadApply")?.addEventListener("click", () => runDateQuery({ force: true }));
     $("roadSort")?.addEventListener("change", apply(() => { state.filter.sort = $("roadSort").value; }));
     $("roadClear")?.addEventListener("click", () => {
-      state.filter = { cargo: "", plate: "", operation: "", status: "", start: "", end: "", sort: "eta-asc" };
+      const def = defaultRange();
+      const rangeDiffers = state.loadedRange?.start !== def.start || state.loadedRange?.end !== def.end;
+      state.filter = { cargo: "", plate: "", operation: "", status: "", start: def.start, end: def.end, sort: "eta-asc" };
       syncFilterInputs();
-      render();
       window.syncUrl?.({ replace: true });
+      if (rangeDiffers) load(false, { start: def.start, end: def.end });
+      else render();
     });
 
     const onSummaryClick = event => {
@@ -229,26 +276,54 @@
     });
   }
 
-  async function load(force = false) {
+  async function load(force = false, { start, end, refreshApi = false } = {}) {
     ensureSetup();
-    if (state.data && !force) return state.data;
-    if (state.loading) return state.loading;
+    const def = defaultRange();
+    const reqStart = start || state.filter.start || def.start;
+    const reqEnd = end || state.filter.end || def.end;
+    if (reqStart > reqEnd) {
+      const statusEl = $("roadStatus");
+      if (statusEl) {
+        statusEl.classList.add("is-error");
+        statusEl.textContent = "A data inicial não pode ser maior que a data final.";
+      }
+      return null;
+    }
+    const sameLoaded = state.loadedRange?.start === reqStart && state.loadedRange?.end === reqEnd;
+    if (state.data && sameLoaded && !force) return state.data;
+    if (state.loading) {
+      const sameLoading = state.loadingRange?.start === reqStart && state.loadingRange?.end === reqEnd;
+      if (sameLoading && !force) return state.loading;
+    }
+    const params = new URLSearchParams({
+      data_inicio: reqStart,
+      data_termino: reqEnd
+    });
+    if (force && (refreshApi || reqStart !== def.start || reqEnd !== def.end)) {
+      params.set("force", "1");
+    }
     const statusEl = $("roadStatus");
     if (statusEl) {
       statusEl.classList.remove("is-error");
-      statusEl.textContent = "Consultando programação rodoviária no Geport…";
+      statusEl.textContent = `Consultando programação rodoviária no Geport (${brDay(reqStart)} a ${brDay(reqEnd)})…`;
     }
-    state.loading = fetch("/api/rodoviaria", force ? { cache: "no-store" } : undefined).then(async response => {
+    state.loadingRange = { start: reqStart, end: reqEnd };
+    const reqToken = {};
+    state.reqToken = reqToken;
+    const promise = fetch(`/api/rodoviaria?${params.toString()}`, force ? { cache: "no-store" } : undefined).then(async response => {
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || "Não foi possível consultar a programação rodoviária.");
+      if (state.reqToken !== reqToken) return body;
       state.data = body;
+      state.loadedRange = body.dateRange || { start: reqStart, end: reqEnd };
       state.loading = null;
       setupOptions();
       syncFilterInputs();
       window.onRoadReady?.();
       if (statusEl) {
         statusEl.classList.remove("is-error");
-        statusEl.textContent = `Leitura ${body.origin === "fallback" ? "em cache" : "Geport"} de ${formatDt(body.generatedAt)} · ${intFmt.format(body.records?.length || 0)} agendamentos.`;
+        const shownRange = body.dateRange || { start: reqStart, end: reqEnd };
+        statusEl.textContent = `Leitura ${body.origin === "fallback" ? "em cache" : "Geport"} de ${formatDt(body.generatedAt)} · Período ${brDay(shownRange.start)} a ${brDay(shownRange.end)} · ${intFmt.format(body.records?.length || 0)} agendamentos.`;
       }
       render();
       window.syncUrl?.({ replace: true });
@@ -256,14 +331,18 @@
       window.refreshExecutiveSummary?.();
       return state.data;
     }).catch(error => {
+      if (state.reqToken !== reqToken) return null;
       if (statusEl) {
         statusEl.classList.add("is-error");
         statusEl.textContent = error.message;
       }
       window.renderDataSeal?.();
       return null;
-    }).finally(() => { state.loading = null; });
-    return state.loading;
+    }).finally(() => {
+      if (state.reqToken === reqToken) state.loading = null;
+    });
+    state.loading = promise;
+    return promise;
   }
 
   window.roadPanel = {
@@ -272,27 +351,32 @@
       ensureSetup();
       load();
     },
-    load: (force = false) => load(force),
-    reload: () => load(true),
+    load: (force = false, opts = {}) => load(force, opts),
+    reload: () => load(true, { refreshApi: false }),
     isLoaded: () => Boolean(state.data),
     isLoading: () => Boolean(state.loading),
+    isCustomRange: () => isCustomDateRange(),
     getData: () => state.data,
     getFilter: () => ({ ...state.filter }),
     setFilter(next = {}) {
-      ensureSetup();
+      const wasReady = state.ready;
+      const def = defaultRange();
       Object.assign(state.filter, {
         ...(next.cargo !== undefined ? { cargo: String(next.cargo || "") } : {}),
         ...(next.plate !== undefined ? { plate: String(next.plate || "") } : {}),
         ...(next.operation !== undefined ? { operation: String(next.operation || "") } : {}),
         ...(next.status !== undefined ? { status: String(next.status || "") } : {}),
-        ...(next.start !== undefined ? { start: String(next.start || "") } : {}),
-        ...(next.end !== undefined ? { end: String(next.end || "") } : {}),
+        ...(next.start !== undefined ? { start: String(next.start || def.start) } : {}),
+        ...(next.end !== undefined ? { end: String(next.end || def.end) } : {}),
         ...(next.sort !== undefined && R.SORT_KEYS.includes(next.sort) ? { sort: next.sort } : {})
       });
+      if (wasReady) syncFilterInputs();
       if (state.data) {
         setupOptions();
         syncFilterInputs();
-        render();
+        const rangeDiffers = state.loadedRange?.start !== state.filter.start || state.loadedRange?.end !== state.filter.end;
+        if (rangeDiffers) load(false, { start: state.filter.start, end: state.filter.end });
+        else render();
       }
     },
     getMeta: () => state.data

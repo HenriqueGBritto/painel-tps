@@ -2,8 +2,9 @@
 process.env.TZ = "America/Sao_Paulo";
 import { firestore } from "../lib/firebase.mjs";
 import { loadDataset } from "../lib/dataset.mjs";
-import { sourceFiles } from "../lib/sheets.mjs";
+import { sourceFiles, loadSheet } from "../lib/sheets.mjs";
 import { loadForServing, requestRefresh, readSnapshot, readLastError, isSnapshotStale, FREQUENT_KINDS } from "../lib/snapshots.mjs";
+import { isIsoDay, defaultRoadDateRange } from "../lib/geport.mjs";
 import { authorize, denied, ACTIONS } from "../lib/access.mjs";
 import { alertsFor } from "../lib/alerts.mjs";
 
@@ -165,8 +166,22 @@ export default async function handler(request) {
   if (request.method === "GET" && path === "/api/rodoviaria") {
     const access = await authorize(request, ACTIONS.readRoad);
     if (!access.allowed) return denied(access, headers);
+    const defaults = defaultRoadDateRange();
+    const rawStart = (url.searchParams.get("data_inicio") || url.searchParams.get("de") || "").trim();
+    const rawEnd = (url.searchParams.get("data_termino") || url.searchParams.get("ate") || "").trim();
+    if ((rawStart && !isIsoDay(rawStart)) || (rawEnd && !isIsoDay(rawEnd))) {
+      return json({ error: "Parâmetro de data inválido (use YYYY-MM-DD)." }, 400);
+    }
+    const startDate = rawStart || defaults.start;
+    const endDate = rawEnd || defaults.end;
+    if (startDate > endDate) {
+      return json({ error: "A data inicial não pode ser maior que a data final." }, 400);
+    }
+    const customRange = startDate !== defaults.start || endDate !== defaults.end;
+    const force = url.searchParams.get("force") === "1";
     try {
-      return json(await loadForServing("road"));
+      if (!customRange && !force) return json(await loadForServing("road"));
+      return json(await loadSheet("road", { force, startDate, endDate }));
     } catch (error) {
       console.error("Falha ao consultar a frente rodoviária no Geport:", error);
       const cached = await fallbackDataset("road", error);
