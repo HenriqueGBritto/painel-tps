@@ -9,7 +9,7 @@ import { parsePurchasesWorkbook } from "./purchases.mjs";
 import { sheetId, readWorkbookViaApi, downloadWorkbookViaDrive } from "./sheets-api.mjs";
 import { serviceAccount } from "./google-auth.mjs";
 import { loadProductionDataset } from "./production.mjs";
-import { loadRoadDataset } from "./geport.mjs";
+import { loadRoadDataset, GEPORT_DEFAULT_SITUACAO } from "./geport.mjs";
 import { SOF_BASE_TAB, SOF_BASE_COLUMNS, parseBaseSofWorkbook } from "./sof-base.mjs";
 
 export { sheetId };
@@ -165,7 +165,7 @@ export function parseWorkbook(kind, workbook, fetchedAt = new Date(), { lineupBy
 const cache = new Map();
 
 /** Lê e interpreta a planilha via conta de serviço (somente leitura), com cache curto na memória da função. */
-export async function loadSheet(kind, { fetcher = fetch, now = Date.now, force = false, timeout, env = process.env, operationsRecords = [], startDate = null, endDate = null, situacaoCodigo = "" } = {}) {
+export async function loadSheet(kind, { fetcher = fetch, now = Date.now, force = false, timeout, env = process.env, operationsRecords = [], startDate = null, endDate = null, situacaoCodigo = GEPORT_DEFAULT_SITUACAO } = {}) {
   if (kind === "production") {
     const cached = cache.get(kind);
     if (!force && cached && now() - cached.at < CACHE_MS) return cached.data;
@@ -174,10 +174,11 @@ export async function loadSheet(kind, { fetcher = fetch, now = Date.now, force =
     return data;
   }
   if (kind === "road") {
-    const roadKey = `road|${startDate || ""}|${endDate || ""}|${situacaoCodigo ?? ""}`;
+    const situacao = String(situacaoCodigo || GEPORT_DEFAULT_SITUACAO).trim() || GEPORT_DEFAULT_SITUACAO;
+    const roadKey = `road|${startDate || ""}|${endDate || ""}|${situacao}`;
     const cached = cache.get(kind);
     if (!force && cached && cached.id === roadKey && now() - cached.at < CACHE_MS) return cached.data;
-    const data = await loadRoadDataset({ fetcher, now, env, startDate, endDate, situacaoCodigo, ...(timeout ? { timeout } : {}) });
+    const data = await loadRoadDataset({ fetcher, now, env, startDate, endDate, situacaoCodigo: situacao, ...(timeout ? { timeout } : {}) });
     cache.set(kind, { id: roadKey, at: now(), data });
     return data;
   }

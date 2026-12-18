@@ -4,7 +4,7 @@ import { firestore } from "../lib/firebase.mjs";
 import { loadDataset } from "../lib/dataset.mjs";
 import { sourceFiles, loadSheet } from "../lib/sheets.mjs";
 import { loadForServing, requestRefresh, readSnapshot, readLastError, isSnapshotStale, FREQUENT_KINDS } from "../lib/snapshots.mjs";
-import { isIsoDay, defaultRoadDateRange } from "../lib/geport.mjs";
+import { toIsoDay, defaultRoadDateRange } from "../lib/geport.mjs";
 import { authorize, denied, ACTIONS } from "../lib/access.mjs";
 import { alertsFor } from "../lib/alerts.mjs";
 
@@ -169,11 +169,11 @@ export default async function handler(request) {
     const defaults = defaultRoadDateRange();
     const rawStart = (url.searchParams.get("data_inicio") || url.searchParams.get("de") || "").trim();
     const rawEnd = (url.searchParams.get("data_termino") || url.searchParams.get("ate") || "").trim();
-    if ((rawStart && !isIsoDay(rawStart)) || (rawEnd && !isIsoDay(rawEnd))) {
-      return json({ error: "Parâmetro de data inválido (use YYYY-MM-DD)." }, 400);
+    const startDate = rawStart ? toIsoDay(rawStart) : defaults.start;
+    const endDate = rawEnd ? toIsoDay(rawEnd) : defaults.end;
+    if (!startDate || !endDate) {
+      return json({ error: "Parâmetro de data inválido (use DD/MM/YYYY ou YYYY-MM-DD)." }, 400);
     }
-    const startDate = rawStart || defaults.start;
-    const endDate = rawEnd || defaults.end;
     if (startDate > endDate) {
       return json({ error: "A data inicial não pode ser maior que a data final." }, 400);
     }

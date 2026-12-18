@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   clearGeportTokenCache,
-  clearGeportDateFormatCache,
   defaultRoadDateRange,
   formatGeportDate,
+  toIsoDay,
+  GEPORT_CONTRACT_CODE,
+  GEPORT_DEFAULT_SITUACAO,
   geportCredentials,
   geportToken,
   normalizeDateIso,
@@ -208,100 +210,85 @@ test("geportCredentials falha com erro claro quando variaveis faltam sem expor s
   );
 });
 
-test("loadRoadDataset envia situacao_codigo vazio, datas ontem..hoje+2 e datas customizadas", async () => {
+test("loadRoadDataset envia Contrato-Codigo: 1, situacao_codigo=todos e datas DD/MM/YYYY", async () => {
   clearGeportTokenCache();
-  clearGeportDateFormatCache();
-  const capturedParams = [];
-  const fixedNow = Date.parse("2026-12-18T14:00:00Z"); // 11:00 BRT -> 17/12 a 20/12
+  const capturedRequests = [];
+  const fixedNow = Date.parse("2026-12-18T14:00:00Z"); // 11:00 BRT -> 17/12/2026 a 20/12/2026
+  assert.equal(GEPORT_CONTRACT_CODE, "1");
+  assert.equal(GEPORT_DEFAULT_SITUACAO, "todos");
   assert.deepEqual(defaultRoadDateRange(fixedNow), { start: "2026-12-17", end: "2026-12-20" });
-  assert.equal(formatGeportDate("2026-12-17", "br"), "17/12/2026");
+  assert.equal(formatGeportDate("2026-12-17"), "17/12/2026");
+  assert.equal(toIsoDay("2026-12-17"), "2026-12-17");
+  assert.equal(toIsoDay("17/12/2026"), "2026-12-17");
+  assert.equal(toIsoDay("18-12-2026"), null);
+  assert.equal(toIsoDay(""), null);
 
   const logs = [];
   const origLog = console.log;
   console.log = (...args) => logs.push(args.join(" "));
   try {
-    const fetcher = async url => {
+    const fetcher = async (url, options = {}) => {
       if (url === ENV.GEPORT_LOGIN_URL) return jsonResponse({ access_token: "tok-default", expires_in: 3600 });
       const parsed = new URL(url);
-      capturedParams.push({
+      capturedRequests.push({
+        contratoCodigo: options.headers?.["Contrato-Codigo"],
         situacao: parsed.searchParams.get("situacao_codigo"),
-        hasSituacao: parsed.searchParams.has("situacao_codigo"),
         inicio: parsed.searchParams.get("data_inicio"),
         termino: parsed.searchParams.get("data_termino")
       });
       return jsonResponse({
         total_resultados: 1,
         total_paginas: 1,
-        data: [{ id: 77, codigo: "ROD-77", cavalo: { placa: "ABC1D23" }, tipo_material: { descricao: "Minério" }, eta: "2026-12-18 10:00" }]
+        data: [{ id: 77, codigo: "ROD-77", cavalo: { placa: "ABC1D23" }, tipo_material: { descricao: "Minério" }, eta: "18/12/2026 10:00" }]
       });
     };
 
     const defRes = await loadRoadDataset({ env: ENV, fetcher, now: () => fixedNow });
-    assert.deepEqual(capturedParams[0], {
-      situacao: "",
-      hasSituacao: true,
-      inicio: "2026-12-17",
-      termino: "2026-12-20"
+    assert.deepEqual(capturedRequests[0], {
+      contratoCodigo: "1",
+      situacao: "todos",
+      inicio: "17/12/2026",
+      termino: "20/12/2026"
     });
+    assert.equal(defRes.contractCode, "1");
+    assert.equal(defRes.situacaoCodigo, "todos");
+    assert.equal(defRes.dateFormat, "br");
     assert.deepEqual(defRes.dateRange, { start: "2026-12-17", end: "2026-12-20" });
-    assert.equal(defRes.dateFormat, "iso");
     assert.equal(defRes.totalResults, 1);
-    assert.ok(logs.some(line => line.includes("total_resultados=1") && line.includes("registros=1")));
+    assert.ok(logs.some(line => line.includes("17/12/2026..20/12/2026") && line.includes("contrato=1") && line.includes("situacao_codigo=todos") && line.includes("total_resultados=1")));
 
-    const customRes = await loadRoadDataset({
+    // Datas customizadas em YYYY-MM-DD (input[type="date"] do painel) convertidas para DD/MM/YYYY
+    const customIsoRes = await loadRoadDataset({
       env: ENV,
       fetcher,
       startDate: "2026-12-10",
       endDate: "2026-12-12",
       now: () => fixedNow
     });
-    assert.equal(capturedParams[1].inicio, "2026-12-10");
-    assert.equal(capturedParams[1].termino, "2026-12-12");
-    assert.deepEqual(customRes.dateRange, { start: "2026-12-10", end: "2026-12-12" });
+    assert.deepEqual(capturedRequests[1], {
+      contratoCodigo: "1",
+      situacao: "todos",
+      inicio: "10/12/2026",
+      termino: "12/12/2026"
+    });
+    assert.deepEqual(customIsoRes.dateRange, { start: "2026-12-10", end: "2026-12-12" });
+
+    // Datas já informadas em DD/MM/YYYY também são aceitas e preservadas
+    const customBrRes = await loadRoadDataset({
+      env: ENV,
+      fetcher,
+      startDate: "05/12/2026",
+      endDate: "07/12/2026",
+      now: () => fixedNow
+    });
+    assert.deepEqual(capturedRequests[2], {
+      contratoCodigo: "1",
+      situacao: "todos",
+      inicio: "05/12/2026",
+      termino: "07/12/2026"
+    });
+    assert.deepEqual(customBrRes.dateRange, { start: "2026-12-05", end: "2026-12-07" });
   } finally {
     console.log = origLog;
-    clearGeportDateFormatCache();
-  }
-});
-
-test("loadRoadDataset tenta DD/MM/YYYY automaticamente quando YYYY-MM-DD retorna vazio", async () => {
-  clearGeportTokenCache();
-  clearGeportDateFormatCache();
-  const attempts = [];
-  const fixedNow = Date.parse("2026-12-18T14:00:00Z");
-
-  try {
-    const fetcher = async url => {
-      if (url === ENV.GEPORT_LOGIN_URL) return jsonResponse({ access_token: "tok-fmt", expires_in: 3600 });
-      const parsed = new URL(url);
-      const inicio = parsed.searchParams.get("data_inicio");
-      const termino = parsed.searchParams.get("data_termino");
-      attempts.push({ inicio, termino });
-      if (inicio === "2026-12-17") {
-        return jsonResponse({ total_resultados: 0, total_paginas: 1, data: [] });
-      }
-      return jsonResponse({
-        total_resultados: 1,
-        total_paginas: 1,
-        data: [{ id: 88, codigo: "ROD-88", cavalo: { placa: "XYZ9K88" }, tipo_material: { descricao: "Carvão" }, eta: "18/12/2026 09:00" }]
-      });
-    };
-
-    const res = await loadRoadDataset({ env: ENV, fetcher, now: () => fixedNow });
-    assert.deepEqual(attempts, [
-      { inicio: "2026-12-17", termino: "2026-12-20" },
-      { inicio: "17/12/2026", termino: "20/12/2026" }
-    ]);
-    assert.equal(res.dateFormat, "br");
-    assert.equal(res.records.length, 1);
-    assert.equal(res.records[0].plate, "XYZ9K88");
-
-    // Na segunda chamada com o mesmo range, reaproveita o formato "br" detectado sem repetir tentativa ISO
-    attempts.length = 0;
-    const cachedFmtRes = await loadRoadDataset({ env: ENV, fetcher, now: () => fixedNow });
-    assert.deepEqual(attempts, [{ inicio: "17/12/2026", termino: "20/12/2026" }]);
-    assert.equal(cachedFmtRes.dateFormat, "br");
-  } finally {
-    clearGeportDateFormatCache();
   }
 });
