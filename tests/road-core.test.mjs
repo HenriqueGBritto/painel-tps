@@ -95,3 +95,18 @@ test("summarize e statusTone consolidam contagens e tons BrandBook corretamente"
   assert.equal(TpsRoad.statusTone("Agendado"), "warn");
   assert.equal(TpsRoad.statusTone("Não informado"), "neutral");
 });
+
+test("defaultDateRange calcula ontem ate hoje + 2 dias no fuso de Sao Paulo", () => {
+  const fixedNow = new Date("2026-12-18T14:00:00Z"); // 11:00 em São Paulo (18/12)
+  assert.deepEqual(TpsRoad.defaultDateRange(fixedNow), {
+    start: "2026-12-17",
+    end: "2026-12-20"
+  });
+
+  // Virada de mês/horário UTC (2026-12-01T01:30Z = 2026-11-30 22:30 BRT)
+  const lateUtc = new Date("2026-12-01T01:30:00Z");
+  assert.deepEqual(TpsRoad.defaultDateRange(lateUtc), {
+    start: "2026-11-29",
+    end: "2026-12-02"
+  });
+});

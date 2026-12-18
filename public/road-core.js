@@ -20,6 +20,34 @@
     return /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(value || "");
   }
 
+  const SAO_PAULO_PARTS = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  });
+
+  function saoPauloToday(now = new Date()) {
+    const date = now instanceof Date ? now : new Date(now);
+    const parts = SAO_PAULO_PARTS.formatToParts(date);
+    const map = {};
+    for (const part of parts) map[part.type] = part.value;
+    return `${map.year}-${map.month}-${map.day}`;
+  }
+
+  function shiftIsoDay(isoDay, deltaDays) {
+    const [year, month, day] = String(isoDay).split("-").map(Number);
+    return new Date(Date.UTC(year, month - 1, day + deltaDays)).toISOString().slice(0, 10);
+  }
+
+  function defaultDateRange(now = new Date()) {
+    const today = saoPauloToday(now);
+    return {
+      start: shiftIsoDay(today, -1),
+      end: shiftIsoDay(today, 2)
+    };
+  }
+
   function statusTone(status) {
     const key = normalizeText(status);
     if (!key || key === "nao informado") return "neutral";
@@ -142,5 +170,5 @@
     };
   }
 
-  root.TpsRoad = { SORT_KEYS, normalizeText, normalizePlate, statusTone, filterRecords, sortRecords, summarize };
+  root.TpsRoad = { SORT_KEYS, normalizeText, normalizePlate, statusTone, defaultDateRange, filterRecords, sortRecords, summarize };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -705,7 +705,9 @@ function currentUrlView(){
   }
   if(view==="rodoviaria"){
     const f=window.roadPanel?.getFilter?.()||{};
-    return {view,cargo:f.cargo||"",plate:f.plate||"",operation:f.operation||"",roadStatus:f.status||"",start:f.start||null,end:f.end||null,roadSort:f.sort||TpsUrlState.DEFAULT_ROAD_SORT};
+    const def=window.TpsRoad?.defaultDateRange?.()||{start:"",end:""};
+    const customRange=(f.start&&f.start!==def.start)||(f.end&&f.end!==def.end);
+    return {view,cargo:f.cargo||"",plate:f.plate||"",operation:f.operation||"",roadStatus:f.status||"",start:customRange?(f.start||null):null,end:customRange?(f.end||null):null,roadSort:f.sort||TpsUrlState.DEFAULT_ROAD_SORT};
   }
   return {view,years:[...state.years],months:[...state.months]};
 }
@@ -753,6 +755,18 @@ function applyUrl(search){
       const daysSelect=$("lineupDays");
       const targetDays=String(target.lineupDays||TpsUrlState.DEFAULT_LINEUP_DAYS||10);
       if(daysSelect&&[...daysSelect.options].some(opt=>opt.value===targetDays))daysSelect.value=targetDays;
+    }
+    if(target.view==="rodoviaria"){
+      const def=window.TpsRoad?.defaultDateRange?.()||{start:"",end:""};
+      window.roadPanel?.setFilter?.({
+        cargo:target.cargo||"",
+        plate:target.plate||"",
+        operation:target.operation||"",
+        status:target.roadStatus||"",
+        start:target.start||def.start,
+        end:target.end||def.end,
+        sort:target.roadSort||TpsUrlState.DEFAULT_ROAD_SORT
+      });
     }
     urlState.pending=target;
     allowedView();
@@ -811,14 +825,15 @@ window.onRoadReady=()=>{
   if(!target||target.view!=="rodoviaria"||currentView()!=="rodoviaria")return;
   urlState.pending=null;
   const wasApplying=urlState.applying;urlState.applying=true;
+  const def=window.TpsRoad?.defaultDateRange?.()||{start:"",end:""};
   try{
     window.roadPanel.setFilter({
       cargo:target.cargo||"",
       plate:target.plate||"",
       operation:target.operation||"",
       status:target.roadStatus||"",
-      start:target.start||"",
-      end:target.end||"",
+      start:target.start||def.start,
+      end:target.end||def.end,
       sort:target.roadSort||TpsUrlState.DEFAULT_ROAD_SORT
     });
   }finally{urlState.applying=wasApplying}
@@ -863,6 +878,12 @@ function setupRefresh(){
     const readMsg=state.menu==="rodoviaria"?`Consultando ${own.name}…`:`Lendo ${own.name} no Google…`;
     announce(own?readMsg:"Lendo as planilhas de navios e de indicadores no Google. Isso leva cerca de 20 segundos.");
     try{
+      if(state.menu==="rodoviaria"&&window.roadPanel?.isCustomRange?.()){
+        await window.roadPanel.reload();
+        renderDataSeal();
+        announce(own.done,5000);
+        return;
+      }
       const response=await fetch(own?`/api/refresh?base=${own.base}`:"/api/refresh",{method:"POST",headers:{"Content-Type":"application/json"}});
       const result=await response.json().catch(()=>({}));
       if(result.status==="refreshed"&&team){await own.panel?.reload();renderDataSeal();announce(own.done,5000)}

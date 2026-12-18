@@ -165,7 +165,7 @@ export function parseWorkbook(kind, workbook, fetchedAt = new Date(), { lineupBy
 const cache = new Map();
 
 /** Lê e interpreta a planilha via conta de serviço (somente leitura), com cache curto na memória da função. */
-export async function loadSheet(kind, { fetcher = fetch, now = Date.now, force = false, timeout, env = process.env, operationsRecords = [] } = {}) {
+export async function loadSheet(kind, { fetcher = fetch, now = Date.now, force = false, timeout, env = process.env, operationsRecords = [], startDate = null, endDate = null, situacaoCodigo = "" } = {}) {
   if (kind === "production") {
     const cached = cache.get(kind);
     if (!force && cached && now() - cached.at < CACHE_MS) return cached.data;
@@ -174,10 +174,11 @@ export async function loadSheet(kind, { fetcher = fetch, now = Date.now, force =
     return data;
   }
   if (kind === "road") {
+    const roadKey = `road|${startDate || ""}|${endDate || ""}|${situacaoCodigo ?? ""}`;
     const cached = cache.get(kind);
-    if (!force && cached && now() - cached.at < CACHE_MS) return cached.data;
-    const data = await loadRoadDataset({ fetcher, now, env, ...(timeout ? { timeout } : {}) });
-    cache.set(kind, { id: "road", at: now(), data });
+    if (!force && cached && cached.id === roadKey && now() - cached.at < CACHE_MS) return cached.data;
+    const data = await loadRoadDataset({ fetcher, now, env, startDate, endDate, situacaoCodigo, ...(timeout ? { timeout } : {}) });
+    cache.set(kind, { id: roadKey, at: now(), data });
     return data;
   }
   const config = SHEETS[kind];

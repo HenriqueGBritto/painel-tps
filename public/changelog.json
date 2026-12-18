@@ -1,6 +1,15 @@
 {
-  "version": "v2.6.1",
+  "version": "v2.6.2",
   "releases": [
+    {
+      "version": "v2.6.2",
+      "date": "2026-12-18",
+      "title": "Aba Rodoviária: Filtros Padrão do Geport (Situação e Janela D-1 a D+2)",
+      "notes": [
+        "Chamada do Geport (/api/rodoviaria) agora envia situacao_codigo= vazio e período padrão de ontem (D-1) até hoje + 2 dias (D+2), com detecção automática de formato de data (YYYY-MM-DD ou DD/MM/YYYY) e logs de total_resultados e registros.",
+        "Tela da aba Rodoviária já abre com Situação em “Todas as situações”, Data inicial em ontem e Data final em hoje + 2 dias, botão Consultar para aplicar novas datas e sincronização com a URL."
+      ]
+    },
     {
       "version": "v2.6.1",
       "date": "2026-12-18",
